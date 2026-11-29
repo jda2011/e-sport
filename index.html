@@ -4,9 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Minecraft 1.23.4 - 점프맵 & 팀전 PvP 서버</title>
+    <link rel="icon" href="data:,">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
     <style>
         body, html {
@@ -165,6 +166,7 @@
         <div class="flex justify-between items-start gap-2">
             <div class="mc-panel px-3 py-2 rounded text-white text-xs sm:text-sm space-y-1">
                 <div class="font-bold text-green-400">● SERVER: KR-PARKOUR-PVP (최대 10명)</div>
+                <div id="network-status-indicator" class="text-cyan-300 font-bold text-xs">🌐 공용 서버 연결 중...</div>
                 <div id="online-count-indicator" class="text-emerald-300 font-bold text-xs">👥 현재 접속 인원: 1 / 10명</div>
                 <div id="gamemode-indicator" class="hidden text-purple-300 font-bold">👑 게임 모드: 개발자 (크리에이티브 · 관전)</div>
                 <div id="zone-indicator" class="text-yellow-300 font-bold">현재 구역: 중앙 스폰 광장</div>
@@ -1680,8 +1682,11 @@
                 return;
             }
 
-            if (p2pState.ready && !p2pState.isHost && p2pState.hostConn && p2pState.hostConn.open) {
-                p2pState.hostConn.send({ type: 'request_team' });
+            if (relayState.ready && !relayState.isHost) {
+                publishRelayMessage({
+                    type: 'request_team',
+                    senderId: relayState.myId
+                });
                 return;
             }
 
@@ -1696,7 +1701,7 @@
             const picked = dispenserPool.splice(randIdx, 1)[0];
             applyAssignedTeam(picked);
         }
-        // --- 6-2. 다중 기기 실시간 멀티플레이어 동기화 (Firebase + 무설정 자동 P2P 방 동기화, 최대 10명) ---
+        // --- 6-2. 다중 기기 실시간 멀티플레이어 동기화 (추적 방지 우회 WSS 공용 릴레이 + Firebase 지원, 최대 10명) ---
         const mpState = {
             ready: false,
             db: null,
@@ -1707,15 +1712,15 @@
             lastPhase: 'idle'
         };
 
-        const p2pState = {
+        const relayState = {
             ready: false,
-            isHost: false,
-            peer: null,
-            myId: null,
-            roomId: '',
-            hostConn: null,
-            clientConns: new Map(), // host 전용: clientId -> DataConnection
-            playerStates: new Map() // host 전용: uid -> state object
+            isHost: true,
+            client: null,
+            myId: 'p-' + Math.random().toString(36).slice(2, 10),
+            joinedAt: Date.now(),
+            roomCode: '1001',
+            topic: '',
+            peersMeta: new Map() // uid -> { joinedAt, lastSeen }
         };
 
         function updateOnlineCountUI() {
@@ -1723,6 +1728,14 @@
             const el = document.getElementById('online-count-indicator');
             if (el) {
                 el.textContent = `👥 현재 접속 인원: ${count} / ${MAX_PLAYERS}명`;
+            }
+        }
+
+        function updateNetworkStatusUI(text, colorClass = 'text-cyan-300') {
+            const el = document.getElementById('network-status-indicator');
+            if (el) {
+                el.className = `${colorClass} font-bold text-xs`;
+                el.textContent = text;
             }
         }
 
@@ -1760,183 +1773,137 @@
 
         function getMyNetworkId() {
             if (mpState.user) return mpState.user.uid;
-            if (p2pState.myId) return p2pState.myId;
-            return 'local-player';
+            return relayState.myId;
         }
 
         function getRoomSlug() {
             const params = new URLSearchParams(window.location.search);
             let room = params.get('room');
             if (!room) {
-                const rawKey = (window.location.hostname + window.location.pathname).replace(/[^a-zA-Z0-9]/g, '').slice(-18) || 'default';
-                room = `mc-pvp-${rawKey}`;
+                const rawKey = (window.location.hostname + window.location.pathname).replace(/[^a-zA-Z0-9]/g, '').slice(-16) || 'global';
+                room = `kr-mc-pvp-${rawKey}`;
             }
+            let hash = 0;
+            for (let i = 0; i < room.length; i++) {
+                hash = (hash * 31 + room.charCodeAt(i)) % 9000;
+            }
+            relayState.roomCode = String(1000 + Math.abs(hash));
             return room;
         }
 
-        function initPeerAutoRoom() {
-            if (typeof Peer === 'undefined') return;
-            const roomHostId = `${getRoomSlug()}-host-v1`;
-            p2pState.roomId = roomHostId;
+        function publishRelayMessage(obj) {
+            if (!relayState.ready || !relayState.client || !relayState.client.connected) return;
+            try {
+                relayState.client.publish(relayState.topic, JSON.stringify(obj), { qos: 0 });
+            } catch (e) {}
+        }
 
-            // 1) 먼저 이 방의 호스트(방장)로 등록 시도 -> 실패하면 기존 방장에게 자동 접속!
-            const hostPeer = new Peer(roomHostId, { debug: 0 });
+        function recalculateRelayHostRole() {
+            // 가장 먼저 입장한(joinedAt이 가장 빠른) 플레이어가 방장(Host) 역할을 맡아 팀 추첨 풀과 라운드 타이머를 조율
+            let hostId = relayState.myId;
+            let earliest = relayState.joinedAt;
+            const nowMs = Date.now();
 
-            hostPeer.on('open', (id) => {
-                p2pState.peer = hostPeer;
-                p2pState.myId = id;
-                p2pState.isHost = true;
-                p2pState.ready = true;
-                updateOnlineCountUI();
-                addChatMessage(`[멀티플레이 방 생성] 다른 기기에서 같은 주소로 접속하면 최대 ${MAX_PLAYERS}명까지 서로 보입니다!`, "text-cyan-300");
-            });
-
-            hostPeer.on('connection', (conn) => {
-                // 최대 10명 정원 체크
-                if (1 + p2pState.clientConns.size >= MAX_PLAYERS) {
-                    conn.on('open', () => {
-                        conn.send({ type: 'room_full' });
-                        setTimeout(() => conn.close(), 300);
-                    });
-                    return;
+            for (const [uid, meta] of relayState.peersMeta.entries()) {
+                if (nowMs - meta.lastSeen > 12000) {
+                    relayState.peersMeta.delete(uid);
+                    removeRemotePlayerAvatar(uid);
+                    updateOnlineCountUI();
+                    continue;
                 }
+                if (meta.joinedAt < earliest || (meta.joinedAt === earliest && uid < hostId)) {
+                    earliest = meta.joinedAt;
+                    hostId = uid;
+                }
+            }
+            relayState.isHost = (hostId === relayState.myId);
+        }
 
-                conn.on('open', () => {
-                    p2pState.clientConns.set(conn.peer, conn);
-                    // 현재 라운드 타이머 상태 전달
-                    if (roundState.active) {
-                        conn.send({
-                            type: 'round_sync',
-                            roundActive: roundState.active,
-                            roundPhase: roundState.phase,
-                            phaseEndTime: Date.now() + roundState.remaining * 1000
-                        });
-                    }
+        function initWebSocketRelayRoom() {
+            if (typeof mqtt === 'undefined') {
+                updateNetworkStatusUI('⚠️ 오프라인 모드 (릴레이 스크립트 미로드)', 'text-yellow-300');
+                return;
+            }
+
+            const slug = getRoomSlug();
+            relayState.topic = `mc-parkour-pvp-v2/${slug}/room`;
+
+            // 브라우저 쿠키/스토리지를 전혀 쓰지 않는 순수 보안 WebSocket(WSS) 공용 브로커 연결 -> 추적 방지(Tracking Prevention) 100% 우회!
+            const brokers = [
+                'wss://broker.emqx.io:8084/mqtt',
+                'wss://broker.hivemq.com:8884/mqtt'
+            ];
+            let brokerIdx = 0;
+
+            function connectBroker() {
+                const url = brokers[brokerIdx % brokers.length];
+                const client = mqtt.connect(url, {
+                    clientId: 'mc_' + Math.random().toString(16).slice(2, 12),
+                    clean: true,
+                    connectTimeout: 5000,
+                    reconnectPeriod: 3000
                 });
 
-                conn.on('data', (msg) => {
-                    if (!msg || typeof msg !== 'object') return;
-                    if (msg.type === 'state' && msg.state) {
-                        const senderUid = msg.uid || conn.peer;
-                        p2pState.playerStates.set(senderUid, msg.state);
-                        upsertRemotePlayerFromState(senderUid, msg.state);
-                    } else if (msg.type === 'damage') {
-                        if (msg.targetUid === p2pState.myId) {
-                            applyIncomingDamage(msg.damage, Boolean(msg.isAxe));
-                        } else {
-                            const targetConn = p2pState.clientConns.get(msg.targetUid);
-                            if (targetConn && targetConn.open) {
-                                targetConn.send(msg);
-                            }
+                relayState.client = client;
+
+                client.on('connect', () => {
+                    client.subscribe(relayState.topic, (err) => {
+                        if (!err) {
+                            relayState.ready = true;
+                            updateNetworkStatusUI(`🌐 공용 서버 연결됨 (방 코드: #${relayState.roomCode})`, 'text-cyan-300');
+                            updateOnlineCountUI();
+                            pushLocalPlayerState(true);
+                            addChatMessage(`[멀티플레이 연결 성공] 방 코드 #${relayState.roomCode} 입장 완료! 다른 기기 플레이어(최대 ${MAX_PLAYERS}명)와 실시간 동기화됩니다.`, "text-cyan-300 font-bold");
                         }
-                    } else if (msg.type === 'request_team') {
+                    });
+                });
+
+                client.on('message', (topic, payloadBuf) => {
+                    if (topic !== relayState.topic) return;
+                    let msg;
+                    try {
+                        msg = JSON.parse(payloadBuf.toString());
+                    } catch (e) {
+                        return;
+                    }
+                    if (!msg || typeof msg !== 'object') return;
+                    if (msg.senderId === relayState.myId) return;
+
+                    if (msg.type === 'state' && msg.state) {
+                        const senderUid = msg.senderId;
+                        relayState.peersMeta.set(senderUid, {
+                            joinedAt: msg.joinedAt || Date.now(),
+                            lastSeen: Date.now()
+                        });
+                        recalculateRelayHostRole();
+                        upsertRemotePlayerFromState(senderUid, msg.state);
+                    } else if (msg.type === 'leave' && msg.senderId) {
+                        relayState.peersMeta.delete(msg.senderId);
+                        removeRemotePlayerAvatar(msg.senderId);
+                        recalculateRelayHostRole();
+                        updateOnlineCountUI();
+                    } else if (msg.type === 'damage' && msg.targetUid === relayState.myId) {
+                        applyIncomingDamage(msg.damage, Boolean(msg.isAxe));
+                    } else if (msg.type === 'request_team' && relayState.isHost) {
                         if (dispenserPool.length === 0) {
-                            conn.send({ type: 'team_full' });
+                            publishRelayMessage({
+                                type: 'team_full',
+                                senderId: relayState.myId,
+                                targetUid: msg.senderId
+                            });
                         } else {
                             const idx = Math.floor(Math.random() * dispenserPool.length);
                             const picked = dispenserPool.splice(idx, 1)[0];
-                            conn.send({ type: 'team_assigned', team: picked });
+                            publishRelayMessage({
+                                type: 'team_assigned',
+                                senderId: relayState.myId,
+                                targetUid: msg.senderId,
+                                team: picked
+                            });
                         }
-                    } else if (msg.type === 'round_sync') {
-                        if (msg.roundActive && msg.roundPhase && msg.roundPhase !== 'idle') {
-                            const rem = Math.max(0, (msg.phaseEndTime - Date.now()) / 1000);
-                            if (mpState.lastPhase !== msg.roundPhase) {
-                                mpState.lastPhase = msg.roundPhase;
-                                setRoundPhase(msg.roundPhase);
-                            }
-                            roundState.active = true;
-                            roundState.phase = msg.roundPhase;
-                            roundState.remaining = rem;
-                            document.getElementById('round-timer-box').classList.remove('hidden');
-                        }
-                        // 다른 클라이언트들에게도 전파
-                        p2pState.clientConns.forEach((c, cid) => {
-                            if (cid !== conn.peer && c.open) c.send(msg);
-                        });
-                    }
-                });
-
-                const cleanupClient = () => {
-                    p2pState.clientConns.delete(conn.peer);
-                    p2pState.playerStates.delete(conn.peer);
-                    removeRemotePlayerAvatar(conn.peer);
-                    updateOnlineCountUI();
-                };
-                conn.on('close', cleanupClient);
-                conn.on('error', cleanupClient);
-            });
-
-            hostPeer.on('error', (err) => {
-                if (err.type === 'unavailable-id') {
-                    // 이미 다른 기기가 방장을 맡고 있으므로 참가자(Client)로 연결
-                    try { hostPeer.destroy(); } catch (e) {}
-                    connectAsPeerClient(roomHostId);
-                }
-            });
-
-            // 방장(Host)이 주기적으로 전체 플레이어 목록을 모든 참가자에게 브로드캐스트
-            setInterval(() => {
-                if (!p2pState.ready || !p2pState.isHost) return;
-                const nowMs = Date.now();
-                const allStates = {};
-                allStates[p2pState.myId] = buildLocalPlayerPayload();
-
-                for (const [uid, st] of p2pState.playerStates.entries()) {
-                    if (nowMs - (st.updatedAt || 0) > 15000) {
-                        p2pState.playerStates.delete(uid);
-                        removeRemotePlayerAvatar(uid);
-                        updateOnlineCountUI();
-                    } else {
-                        allStates[uid] = st;
-                    }
-                }
-
-                const packet = { type: 'world_snapshot', players: allStates };
-                p2pState.clientConns.forEach((conn) => {
-                    if (conn.open) conn.send(packet);
-                });
-            }, 90);
-        }
-
-        function connectAsPeerClient(roomHostId) {
-            const clientPeer = new Peer({ debug: 0 });
-            clientPeer.on('open', (myClientId) => {
-                p2pState.peer = clientPeer;
-                p2pState.myId = myClientId;
-                p2pState.isHost = false;
-
-                const conn = clientPeer.connect(roomHostId, { reliable: false });
-                p2pState.hostConn = conn;
-
-                conn.on('open', () => {
-                    p2pState.ready = true;
-                    updateOnlineCountUI();
-                    pushLocalPlayerState(true);
-                    addChatMessage(`[멀티플레이 접속 완료] 다른 기기 플레이어들과 연결되었습니다! (최대 ${MAX_PLAYERS}명)`, "text-green-300 font-bold");
-                });
-
-                conn.on('data', (msg) => {
-                    if (!msg || typeof msg !== 'object') return;
-                    if (msg.type === 'room_full') {
-                        addChatMessage(`[정원 초과] 이 방은 최대 ${MAX_PLAYERS}명까지 참여할 수 있습니다!`, "text-red-400 font-bold");
-                    } else if (msg.type === 'world_snapshot' && msg.players) {
-                        const activeSet = new Set();
-                        Object.entries(msg.players).forEach(([uid, st]) => {
-                            if (uid === p2pState.myId) return;
-                            activeSet.add(uid);
-                            upsertRemotePlayerFromState(uid, st);
-                        });
-                        for (const uid of remotePlayers.keys()) {
-                            if (!activeSet.has(uid)) {
-                                removeRemotePlayerAvatar(uid);
-                                updateOnlineCountUI();
-                            }
-                        }
-                    } else if (msg.type === 'damage' && msg.targetUid === p2pState.myId) {
-                        applyIncomingDamage(msg.damage, Boolean(msg.isAxe));
-                    } else if (msg.type === 'team_assigned' && msg.team) {
+                    } else if (msg.type === 'team_assigned' && msg.targetUid === relayState.myId && msg.team) {
                         applyAssignedTeam(msg.team);
-                    } else if (msg.type === 'team_full') {
+                    } else if (msg.type === 'team_full' && msg.targetUid === relayState.myId) {
                         addChatMessage("[발사기] 발사기에 남은 양털이 없습니다! (최대 10명 정원 마감)", "text-gray-400");
                         playSound('step');
                     } else if (msg.type === 'round_sync') {
@@ -1954,11 +1921,23 @@
                     }
                 });
 
-                conn.on('close', () => {
-                    p2pState.ready = false;
-                    // 기존 방장이 나갔다면 잠시 후 내가 새 방장으로 승격하여 연결 유지
-                    setTimeout(() => initPeerAutoRoom(), 800);
+                client.on('error', () => {
+                    brokerIdx++;
                 });
+            }
+
+            connectBroker();
+
+            // 주기적으로 비활성 플레이어 정리 및 생존 신호 전송
+            setInterval(() => {
+                recalculateRelayHostRole();
+                if (relayState.ready) {
+                    pushLocalPlayerState(true);
+                }
+            }, 2500);
+
+            window.addEventListener('beforeunload', () => {
+                publishRelayMessage({ type: 'leave', senderId: relayState.myId });
             });
         }
 
@@ -1985,9 +1964,9 @@
                     firebaseConfig = GITHUB_FIREBASE_CONFIG;
                 }
 
-                // Firebase 설정이 없으면 브라우저 간 무설정 자동 P2P 방 동기화를 즉시 시작
+                // Firebase 설정이 없으면 추적 방지에 막히지 않는 공용 보안 WebSocket(WSS) 릴레이 방으로 즉시 접속
                 if (!firebaseConfig) {
-                    initPeerAutoRoom();
+                    initWebSocketRelayRoom();
                     return;
                 }
 
@@ -2008,6 +1987,7 @@
                 mpState.db = db;
                 mpState.user = user;
                 mpState.ready = true;
+                updateNetworkStatusUI('🌐 클라우드 서버 연결됨 (최대 10명)', 'text-cyan-300');
 
                 // 공유 월드 상태(발사기 팀 풀 & 라운드 타이머) 초기화 및 실시간 구독 (최대 10명)
                 const worldDocRef = doc(db, 'artifacts', mpState.appId, 'public', 'data', 'server_state', 'main');
@@ -2096,8 +2076,8 @@
                     }
                 });
             } catch (e) {
-                console.error("멀티플레이 초기화 실패, P2P 모드로 전환:", e);
-                initPeerAutoRoom();
+                console.error("클라우드 초기화 실패, 공용 WSS 릴레이 모드로 전환:", e);
+                initWebSocketRelayRoom();
             }
         }
 
@@ -2129,6 +2109,7 @@
         function syncRoundStateToCloud() {
             const payload = {
                 type: 'round_sync',
+                senderId: relayState.myId,
                 roundActive: roundState.active,
                 roundPhase: roundState.phase,
                 phaseEndTime: Date.now() + roundState.remaining * 1000
@@ -2142,18 +2123,14 @@
                     roundPhase: payload.roundPhase,
                     phaseEndTime: payload.phaseEndTime
                 }, { merge: true }).catch(() => {});
-            } else if (p2pState.ready) {
-                if (p2pState.isHost) {
-                    p2pState.clientConns.forEach(c => { if (c.open) c.send(payload); });
-                } else if (p2pState.hostConn && p2pState.hostConn.open) {
-                    p2pState.hostConn.send(payload);
-                }
+            } else if (relayState.ready) {
+                publishRelayMessage(payload);
             }
         }
 
         function pushLocalPlayerState(force = false) {
             const now = performance.now();
-            if (!force && now - mpState.lastSyncTime < 85) return;
+            if (!force && now - mpState.lastSyncTime < 90) return;
             mpState.lastSyncTime = now;
 
             const statePayload = buildLocalPlayerPayload();
@@ -2161,10 +2138,11 @@
             if (mpState.ready && mpState.db && mpState.user) {
                 const playerDocRef = doc(mpState.db, 'artifacts', mpState.appId, 'public', 'data', 'players', mpState.user.uid);
                 setDoc(playerDocRef, statePayload, { merge: true }).catch(() => {});
-            } else if (p2pState.ready && !p2pState.isHost && p2pState.hostConn && p2pState.hostConn.open) {
-                p2pState.hostConn.send({
+            } else if (relayState.ready) {
+                publishRelayMessage({
                     type: 'state',
-                    uid: p2pState.myId,
+                    senderId: relayState.myId,
+                    joinedAt: relayState.joinedAt,
                     state: statePayload
                 });
             }
@@ -2177,14 +2155,14 @@
                     pendingDamage: damage,
                     pendingAxe: isAxe
                 }, { merge: true }).catch(() => {});
-            } else if (p2pState.ready) {
-                const dmgPacket = { type: 'damage', targetUid, damage, isAxe };
-                if (p2pState.isHost) {
-                    const targetConn = p2pState.clientConns.get(targetUid);
-                    if (targetConn && targetConn.open) targetConn.send(dmgPacket);
-                } else if (p2pState.hostConn && p2pState.hostConn.open) {
-                    p2pState.hostConn.send(dmgPacket);
-                }
+            } else if (relayState.ready) {
+                publishRelayMessage({
+                    type: 'damage',
+                    senderId: relayState.myId,
+                    targetUid,
+                    damage,
+                    isAxe
+                });
             }
         }
 

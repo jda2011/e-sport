@@ -6,6 +6,7 @@
     <title>Minecraft 1.23.4 - 점프맵 & 팀전 PvP 서버</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
     <style>
         body, html {
@@ -118,11 +119,25 @@
         }
         #crosshair::before { top: 6.5px; left: 0; width: 14px; height: 1px; }
         #crosshair::after { top: 0; left: 6.5px; width: 1px; height: 14px; }
+
+        /* 피격 시 화면 붉은 테두리 플래시 */
+        #damage-flash {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 35;
+            box-shadow: inset 0 0 65px rgba(239, 68, 68, 0.85);
+            opacity: 0;
+            transition: opacity 0.15s ease-out;
+        }
     </style>
 </head>
 <body>
     <!-- 3D 게임 캔버스 컨테이너 -->
     <div id="game-container" class="w-full h-full"></div>
+
+    <!-- 피격 화면 효과 -->
+    <div id="damage-flash"></div>
 
     <!-- 중앙 십자선 -->
     <div id="crosshair" class="hidden"></div>
@@ -149,7 +164,8 @@
         <!-- 상단 서버 및 상태 정보 -->
         <div class="flex justify-between items-start gap-2">
             <div class="mc-panel px-3 py-2 rounded text-white text-xs sm:text-sm space-y-1">
-                <div class="font-bold text-green-400">● SERVER: KR-PARKOUR-PVP (1.23.4)</div>
+                <div class="font-bold text-green-400">● SERVER: KR-PARKOUR-PVP (최대 10명)</div>
+                <div id="online-count-indicator" class="text-emerald-300 font-bold text-xs">👥 현재 접속 인원: 1 / 10명</div>
                 <div id="gamemode-indicator" class="hidden text-purple-300 font-bold">👑 게임 모드: 개발자 (크리에이티브 · 관전)</div>
                 <div id="zone-indicator" class="text-yellow-300 font-bold">현재 구역: 중앙 스폰 광장</div>
                 <div id="team-indicator" class="text-gray-300">소속 팀: <span class="font-bold text-white">미배정 (발사기 버튼 클릭)</span></div>
@@ -1178,8 +1194,9 @@
         buildWorld();
 
         // --- 6. 플레이어 상태, 인벤토리, 상점 및 HUD 관리 ---
-        // 총 4팀(빨강, 노랑, 초록, 파랑), 한 팀당 2명씩 총 8명 무작위 추첨 풀
-        const dispenserPool = ['red', 'red', 'yellow', 'yellow', 'green', 'green', 'blue', 'blue'];
+        // 최대 10명 참가 기준 무작위 팀 추첨 풀 (4팀 균등 배분: 빨강, 노랑, 초록, 파랑)
+        const MAX_PLAYERS = 10;
+        const dispenserPool = ['red', 'red', 'red', 'yellow', 'yellow', 'yellow', 'green', 'green', 'blue', 'blue'];
         for (let i = dispenserPool.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [dispenserPool[i], dispenserPool[j]] = [dispenserPool[j], dispenserPool[i]];
@@ -1396,14 +1413,19 @@
             const armorBar = document.getElementById('armor-bar');
             const totalMaxHp = player.baseMaxHp + player.bonusMaxHp;
             const totalHearts = Math.ceil(totalMaxHp / 2);
-            const filledHearts = Math.ceil(player.hp / 2);
 
+            // 공격받은 양만큼 하트가 정확히 줄어들도록 반 칸(💔) 및 온 칸(❤️) 표시
             let heartsHtml = '';
             for (let i = 0; i < totalHearts; i++) {
+                const heartHp = player.hp - i * 2;
                 if (i >= 10) {
-                    heartsHtml += i < filledHearts ? '💛' : '🤍';
+                    if (heartHp >= 1.5) heartsHtml += '💛';
+                    else if (heartHp > 0) heartsHtml += '🧡';
+                    else heartsHtml += '🤍';
                 } else {
-                    heartsHtml += i < filledHearts ? '❤️' : '🖤';
+                    if (heartHp >= 1.5) heartsHtml += '❤️';
+                    else if (heartHp > 0) heartsHtml += '💔';
+                    else heartsHtml += '🖤';
                 }
             }
             healthBar.innerHTML = heartsHtml;
@@ -1658,40 +1680,23 @@
                 return;
             }
 
+            if (p2pState.ready && !p2pState.isHost && p2pState.hostConn && p2pState.hostConn.open) {
+                p2pState.hostConn.send({ type: 'request_team' });
+                return;
+            }
+
             if (dispenserPool.length === 0) {
-                addChatMessage("[발사기] 발사기에 남은 양털이 없습니다! (4팀 × 2명 = 총 8명 정원 마감)", "text-gray-400");
+                addChatMessage("[발사기] 발사기에 남은 양털이 없습니다! (최대 10명 정원 마감)", "text-gray-400");
                 playSound('step');
                 return;
             }
 
-            // 오프라인 폴백 무작위 추첨
+            // 오프라인 / 방장(Host) 무작위 추첨
             const randIdx = Math.floor(Math.random() * dispenserPool.length);
             const picked = dispenserPool.splice(randIdx, 1)[0];
             applyAssignedTeam(picked);
         }
-
-        function applyAssignedTeam(picked) {
-            const tCfg = TEAM_CONFIGS[picked];
-            if (!tCfg) return;
-            playSound('button');
-
-            player.team = picked;
-            document.getElementById('team-indicator').innerHTML = `소속 팀: <span class="font-bold ${tCfg.colorClass}">${tCfg.name}</span>`;
-            addChatMessage(`[발사기] 🎲 완전 랜덤 추첨 결과 '${tCfg.name}'으로 배정되었습니다! 광장 북쪽 발판(쉬움/보통/어려움)을 밟아 점프맵으로 이동하세요.`, `${tCfg.chatColor} font-bold`);
-
-            for (let i = 0; i < inventory.length; i++) {
-                if (inventory[i] && inventory[i].type === 'wool') {
-                    inventory[i] = null;
-                }
-            }
-            renderInventory();
-
-            buildCenterLobbyBarrier();
-            respawnPlayer();
-            pushLocalPlayerState(true);
-        }
-
-        // --- 6-2. 다중 기기 실시간 멀티플레이어 동기화 ---
+        // --- 6-2. 다중 기기 실시간 멀티플레이어 동기화 (Firebase + 무설정 자동 P2P 방 동기화, 최대 10명) ---
         const mpState = {
             ready: false,
             db: null,
@@ -1702,6 +1707,275 @@
             lastPhase: 'idle'
         };
 
+        const p2pState = {
+            ready: false,
+            isHost: false,
+            peer: null,
+            myId: null,
+            roomId: '',
+            hostConn: null,
+            clientConns: new Map(), // host 전용: clientId -> DataConnection
+            playerStates: new Map() // host 전용: uid -> state object
+        };
+
+        function updateOnlineCountUI() {
+            const count = 1 + remotePlayers.size;
+            const el = document.getElementById('online-count-indicator');
+            if (el) {
+                el.textContent = `👥 현재 접속 인원: ${count} / ${MAX_PLAYERS}명`;
+            }
+        }
+
+        function upsertRemotePlayerFromState(uid, pData) {
+            if (!uid || uid === getMyNetworkId()) return;
+            const nowMs = Date.now();
+            if (pData.updatedAt && nowMs - pData.updatedAt > 25000) return;
+
+            let remote = remotePlayers.get(uid);
+            if (!remote) {
+                if (1 + remotePlayers.size >= MAX_PLAYERS) return;
+                remote = createStevePlayerAvatar(uid, pData);
+                remotePlayers.set(uid, remote);
+                updateOnlineCountUI();
+                addChatMessage(`[접속] 새로운 플레이어(스티브 스킨)가 입장했습니다! (${1 + remotePlayers.size}/${MAX_PLAYERS}명)`, "text-green-300");
+            }
+
+            remote.targetPos.set(pData.x || 0, pData.y || 1.5, pData.z || 3);
+            remote.targetYaw = pData.yaw || 0;
+            remote.targetPitch = pData.pitch || 0;
+            remote.isBlocking = Boolean(pData.isBlocking);
+            remote.isCreativeDev = Boolean(pData.isCreativeDev);
+            remote.lastUpdated = nowMs;
+
+            if (remote.team !== (pData.team || null)) {
+                remote.team = pData.team || null;
+                remote.root.remove(remote.nameSprite);
+                const teamColorMap = { blue: '#60a5fa', green: '#4ade80', yellow: '#fde047', red: '#f87171' };
+                const teamNameMap = { blue: '파랑', green: '초록', yellow: '노랑', red: '빨강' };
+                const label = remote.team ? `[${teamNameMap[remote.team]}] 스티브` : `[미배정] 스티브`;
+                remote.nameSprite = createSteveNameTag(label, teamColorMap[remote.team] || '#e5e7eb');
+                remote.root.add(remote.nameSprite);
+            }
+        }
+
+        function getMyNetworkId() {
+            if (mpState.user) return mpState.user.uid;
+            if (p2pState.myId) return p2pState.myId;
+            return 'local-player';
+        }
+
+        function getRoomSlug() {
+            const params = new URLSearchParams(window.location.search);
+            let room = params.get('room');
+            if (!room) {
+                const rawKey = (window.location.hostname + window.location.pathname).replace(/[^a-zA-Z0-9]/g, '').slice(-18) || 'default';
+                room = `mc-pvp-${rawKey}`;
+            }
+            return room;
+        }
+
+        function initPeerAutoRoom() {
+            if (typeof Peer === 'undefined') return;
+            const roomHostId = `${getRoomSlug()}-host-v1`;
+            p2pState.roomId = roomHostId;
+
+            // 1) 먼저 이 방의 호스트(방장)로 등록 시도 -> 실패하면 기존 방장에게 자동 접속!
+            const hostPeer = new Peer(roomHostId, { debug: 0 });
+
+            hostPeer.on('open', (id) => {
+                p2pState.peer = hostPeer;
+                p2pState.myId = id;
+                p2pState.isHost = true;
+                p2pState.ready = true;
+                updateOnlineCountUI();
+                addChatMessage(`[멀티플레이 방 생성] 다른 기기에서 같은 주소로 접속하면 최대 ${MAX_PLAYERS}명까지 서로 보입니다!`, "text-cyan-300");
+            });
+
+            hostPeer.on('connection', (conn) => {
+                // 최대 10명 정원 체크
+                if (1 + p2pState.clientConns.size >= MAX_PLAYERS) {
+                    conn.on('open', () => {
+                        conn.send({ type: 'room_full' });
+                        setTimeout(() => conn.close(), 300);
+                    });
+                    return;
+                }
+
+                conn.on('open', () => {
+                    p2pState.clientConns.set(conn.peer, conn);
+                    // 현재 라운드 타이머 상태 전달
+                    if (roundState.active) {
+                        conn.send({
+                            type: 'round_sync',
+                            roundActive: roundState.active,
+                            roundPhase: roundState.phase,
+                            phaseEndTime: Date.now() + roundState.remaining * 1000
+                        });
+                    }
+                });
+
+                conn.on('data', (msg) => {
+                    if (!msg || typeof msg !== 'object') return;
+                    if (msg.type === 'state' && msg.state) {
+                        const senderUid = msg.uid || conn.peer;
+                        p2pState.playerStates.set(senderUid, msg.state);
+                        upsertRemotePlayerFromState(senderUid, msg.state);
+                    } else if (msg.type === 'damage') {
+                        if (msg.targetUid === p2pState.myId) {
+                            applyIncomingDamage(msg.damage, Boolean(msg.isAxe));
+                        } else {
+                            const targetConn = p2pState.clientConns.get(msg.targetUid);
+                            if (targetConn && targetConn.open) {
+                                targetConn.send(msg);
+                            }
+                        }
+                    } else if (msg.type === 'request_team') {
+                        if (dispenserPool.length === 0) {
+                            conn.send({ type: 'team_full' });
+                        } else {
+                            const idx = Math.floor(Math.random() * dispenserPool.length);
+                            const picked = dispenserPool.splice(idx, 1)[0];
+                            conn.send({ type: 'team_assigned', team: picked });
+                        }
+                    } else if (msg.type === 'round_sync') {
+                        if (msg.roundActive && msg.roundPhase && msg.roundPhase !== 'idle') {
+                            const rem = Math.max(0, (msg.phaseEndTime - Date.now()) / 1000);
+                            if (mpState.lastPhase !== msg.roundPhase) {
+                                mpState.lastPhase = msg.roundPhase;
+                                setRoundPhase(msg.roundPhase);
+                            }
+                            roundState.active = true;
+                            roundState.phase = msg.roundPhase;
+                            roundState.remaining = rem;
+                            document.getElementById('round-timer-box').classList.remove('hidden');
+                        }
+                        // 다른 클라이언트들에게도 전파
+                        p2pState.clientConns.forEach((c, cid) => {
+                            if (cid !== conn.peer && c.open) c.send(msg);
+                        });
+                    }
+                });
+
+                const cleanupClient = () => {
+                    p2pState.clientConns.delete(conn.peer);
+                    p2pState.playerStates.delete(conn.peer);
+                    removeRemotePlayerAvatar(conn.peer);
+                    updateOnlineCountUI();
+                };
+                conn.on('close', cleanupClient);
+                conn.on('error', cleanupClient);
+            });
+
+            hostPeer.on('error', (err) => {
+                if (err.type === 'unavailable-id') {
+                    // 이미 다른 기기가 방장을 맡고 있으므로 참가자(Client)로 연결
+                    try { hostPeer.destroy(); } catch (e) {}
+                    connectAsPeerClient(roomHostId);
+                }
+            });
+
+            // 방장(Host)이 주기적으로 전체 플레이어 목록을 모든 참가자에게 브로드캐스트
+            setInterval(() => {
+                if (!p2pState.ready || !p2pState.isHost) return;
+                const nowMs = Date.now();
+                const allStates = {};
+                allStates[p2pState.myId] = buildLocalPlayerPayload();
+
+                for (const [uid, st] of p2pState.playerStates.entries()) {
+                    if (nowMs - (st.updatedAt || 0) > 15000) {
+                        p2pState.playerStates.delete(uid);
+                        removeRemotePlayerAvatar(uid);
+                        updateOnlineCountUI();
+                    } else {
+                        allStates[uid] = st;
+                    }
+                }
+
+                const packet = { type: 'world_snapshot', players: allStates };
+                p2pState.clientConns.forEach((conn) => {
+                    if (conn.open) conn.send(packet);
+                });
+            }, 90);
+        }
+
+        function connectAsPeerClient(roomHostId) {
+            const clientPeer = new Peer({ debug: 0 });
+            clientPeer.on('open', (myClientId) => {
+                p2pState.peer = clientPeer;
+                p2pState.myId = myClientId;
+                p2pState.isHost = false;
+
+                const conn = clientPeer.connect(roomHostId, { reliable: false });
+                p2pState.hostConn = conn;
+
+                conn.on('open', () => {
+                    p2pState.ready = true;
+                    updateOnlineCountUI();
+                    pushLocalPlayerState(true);
+                    addChatMessage(`[멀티플레이 접속 완료] 다른 기기 플레이어들과 연결되었습니다! (최대 ${MAX_PLAYERS}명)`, "text-green-300 font-bold");
+                });
+
+                conn.on('data', (msg) => {
+                    if (!msg || typeof msg !== 'object') return;
+                    if (msg.type === 'room_full') {
+                        addChatMessage(`[정원 초과] 이 방은 최대 ${MAX_PLAYERS}명까지 참여할 수 있습니다!`, "text-red-400 font-bold");
+                    } else if (msg.type === 'world_snapshot' && msg.players) {
+                        const activeSet = new Set();
+                        Object.entries(msg.players).forEach(([uid, st]) => {
+                            if (uid === p2pState.myId) return;
+                            activeSet.add(uid);
+                            upsertRemotePlayerFromState(uid, st);
+                        });
+                        for (const uid of remotePlayers.keys()) {
+                            if (!activeSet.has(uid)) {
+                                removeRemotePlayerAvatar(uid);
+                                updateOnlineCountUI();
+                            }
+                        }
+                    } else if (msg.type === 'damage' && msg.targetUid === p2pState.myId) {
+                        applyIncomingDamage(msg.damage, Boolean(msg.isAxe));
+                    } else if (msg.type === 'team_assigned' && msg.team) {
+                        applyAssignedTeam(msg.team);
+                    } else if (msg.type === 'team_full') {
+                        addChatMessage("[발사기] 발사기에 남은 양털이 없습니다! (최대 10명 정원 마감)", "text-gray-400");
+                        playSound('step');
+                    } else if (msg.type === 'round_sync') {
+                        if (msg.roundActive && msg.roundPhase && msg.roundPhase !== 'idle') {
+                            const rem = Math.max(0, (msg.phaseEndTime - Date.now()) / 1000);
+                            if (mpState.lastPhase !== msg.roundPhase) {
+                                mpState.lastPhase = msg.roundPhase;
+                                setRoundPhase(msg.roundPhase);
+                            }
+                            roundState.active = true;
+                            roundState.phase = msg.roundPhase;
+                            roundState.remaining = rem;
+                            document.getElementById('round-timer-box').classList.remove('hidden');
+                        }
+                    }
+                });
+
+                conn.on('close', () => {
+                    p2pState.ready = false;
+                    // 기존 방장이 나갔다면 잠시 후 내가 새 방장으로 승격하여 연결 유지
+                    setTimeout(() => initPeerAutoRoom(), 800);
+                });
+            });
+        }
+
+        function buildLocalPlayerPayload() {
+            return {
+                x: Number(player.pos.x.toFixed(3)),
+                y: Number(player.pos.y.toFixed(3)),
+                z: Number(player.pos.z.toFixed(3)),
+                yaw: Number(player.yaw.toFixed(3)),
+                pitch: Number(player.pitch.toFixed(3)),
+                team: player.team,
+                isBlocking: isBlockingWithShield,
+                isCreativeDev: player.isCreativeDev,
+                updatedAt: Date.now()
+            };
+        }
+
         async function initMultiplayerSync() {
             try {
                 let firebaseConfig = null;
@@ -1711,8 +1985,9 @@
                     firebaseConfig = GITHUB_FIREBASE_CONFIG;
                 }
 
+                // Firebase 설정이 없으면 브라우저 간 무설정 자동 P2P 방 동기화를 즉시 시작
                 if (!firebaseConfig) {
-                    addChatMessage("[안내] 로컬/싱글 모드로 실행 중입니다. (멀티플레이 동기화는 코드 상단 GITHUB_FIREBASE_CONFIG 설정 시 활성화)", "text-gray-300");
+                    initPeerAutoRoom();
                     return;
                 }
 
@@ -1734,11 +2009,11 @@
                 mpState.user = user;
                 mpState.ready = true;
 
-                // 공유 월드 상태(발사기 팀 풀 & 라운드 타이머) 초기화 및 실시간 구독
+                // 공유 월드 상태(발사기 팀 풀 & 라운드 타이머) 초기화 및 실시간 구독 (최대 10명)
                 const worldDocRef = doc(db, 'artifacts', mpState.appId, 'public', 'data', 'server_state', 'main');
                 const snap = await getDoc(worldDocRef);
                 if (!snap.exists()) {
-                    const shuffled = ['red', 'red', 'yellow', 'yellow', 'green', 'green', 'blue', 'blue'];
+                    const shuffled = ['red', 'red', 'red', 'yellow', 'yellow', 'yellow', 'green', 'green', 'blue', 'blue'];
                     for (let i = shuffled.length - 1; i > 0; i--) {
                         const j = Math.floor(Math.random() * (i + 1));
                         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
@@ -1774,7 +2049,7 @@
                     console.error("월드 상태 동기화 오류:", err);
                 });
 
-                // 모든 접속 플레이어 위치/스티브 아바타/피해 실시간 구독
+                // 모든 접속 플레이어 위치/스티브 아바타/피해 실시간 구독 (최대 10명)
                 const playersColRef = collection(db, 'artifacts', mpState.appId, 'public', 'data', 'players');
                 onSnapshot(playersColRef, (snapshot) => {
                     const activeUids = new Set();
@@ -1784,11 +2059,9 @@
                         const uid = docItem.id;
                         const pData = docItem.data();
 
-                        // 25초 이상 갱신이 없는 오프라인 플레이어 제외
                         if (pData.updatedAt && nowMs - pData.updatedAt > 25000) return;
 
                         if (uid === mpState.user.uid) {
-                            // 다른 기기 플레이어로부터 받은 피해가 있으면 내 체력에 반영
                             if (pData.pendingDamage && pData.pendingDamage > 0) {
                                 const dmg = pData.pendingDamage;
                                 const isAxe = Boolean(pData.pendingAxe);
@@ -1801,39 +2074,17 @@
                             return;
                         }
 
+                        if (activeUids.size >= MAX_PLAYERS - 1) return;
                         activeUids.add(uid);
-                        let remote = remotePlayers.get(uid);
-                        if (!remote) {
-                            remote = createStevePlayerAvatar(uid, pData);
-                            remotePlayers.set(uid, remote);
-                            addChatMessage("[접속] 새로운 플레이어(스티브 스킨)가 서버에 입장했습니다!", "text-green-300");
-                        }
-
-                        remote.targetPos.set(pData.x || 0, pData.y || 1.5, pData.z || 3);
-                        remote.targetYaw = pData.yaw || 0;
-                        remote.targetPitch = pData.pitch || 0;
-                        remote.isBlocking = Boolean(pData.isBlocking);
-                        remote.isCreativeDev = Boolean(pData.isCreativeDev);
-                        remote.lastUpdated = nowMs;
-
-                        // 팀 정보가 바뀌었으면 머리 위 스티브 이름표 갱신
-                        if (remote.team !== (pData.team || null)) {
-                            remote.team = pData.team || null;
-                            remote.root.remove(remote.nameSprite);
-                            const teamColorMap = { blue: '#60a5fa', green: '#4ade80', yellow: '#fde047', red: '#f87171' };
-                            const teamNameMap = { blue: '파랑', green: '초록', yellow: '노랑', red: '빨강' };
-                            const label = remote.team ? `[${teamNameMap[remote.team]}] 스티브` : `[미배정] 스티브`;
-                            remote.nameSprite = createSteveNameTag(label, teamColorMap[remote.team] || '#e5e7eb');
-                            remote.root.add(remote.nameSprite);
-                        }
+                        upsertRemotePlayerFromState(uid, pData);
                     });
 
-                    // 접속 종료한 플레이어 아바타 제거
                     for (const uid of remotePlayers.keys()) {
                         if (!activeUids.has(uid)) {
                             removeRemotePlayerAvatar(uid);
                         }
                     }
+                    updateOnlineCountUI();
                 }, (err) => {
                     console.error("플레이어 동기화 오류:", err);
                 });
@@ -1845,7 +2096,8 @@
                     }
                 });
             } catch (e) {
-                console.error("멀티플레이 초기화 실패:", e);
+                console.error("멀티플레이 초기화 실패, P2P 모드로 전환:", e);
+                initPeerAutoRoom();
             }
         }
 
@@ -1864,7 +2116,7 @@
                 });
 
                 if (pickedTeam === 'FULL') {
-                    addChatMessage("[발사기] 발사기에 남은 양털이 없습니다! (4팀 × 2명 = 총 8명 정원 마감)", "text-gray-400");
+                    addChatMessage("[발사기] 발사기에 남은 양털이 없습니다! (최대 10명 정원 마감)", "text-gray-400");
                     playSound('step');
                 } else if (pickedTeam) {
                     applyAssignedTeam(pickedTeam);
@@ -1875,230 +2127,141 @@
         }
 
         function syncRoundStateToCloud() {
-            if (!mpState.ready || !mpState.db) return;
-            const worldDocRef = doc(mpState.db, 'artifacts', mpState.appId, 'public', 'data', 'server_state', 'main');
-            mpState.lastPhase = roundState.phase;
-            setDoc(worldDocRef, {
+            const payload = {
+                type: 'round_sync',
                 roundActive: roundState.active,
                 roundPhase: roundState.phase,
                 phaseEndTime: Date.now() + roundState.remaining * 1000
-            }, { merge: true }).catch(() => {});
+            };
+            mpState.lastPhase = roundState.phase;
+
+            if (mpState.ready && mpState.db) {
+                const worldDocRef = doc(mpState.db, 'artifacts', mpState.appId, 'public', 'data', 'server_state', 'main');
+                setDoc(worldDocRef, {
+                    roundActive: payload.roundActive,
+                    roundPhase: payload.roundPhase,
+                    phaseEndTime: payload.phaseEndTime
+                }, { merge: true }).catch(() => {});
+            } else if (p2pState.ready) {
+                if (p2pState.isHost) {
+                    p2pState.clientConns.forEach(c => { if (c.open) c.send(payload); });
+                } else if (p2pState.hostConn && p2pState.hostConn.open) {
+                    p2pState.hostConn.send(payload);
+                }
+            }
         }
 
         function pushLocalPlayerState(force = false) {
-            if (!mpState.ready || !mpState.db || !mpState.user) return;
             const now = performance.now();
-            if (!force && now - mpState.lastSyncTime < 90) return;
+            if (!force && now - mpState.lastSyncTime < 85) return;
             mpState.lastSyncTime = now;
 
-            const playerDocRef = doc(mpState.db, 'artifacts', mpState.appId, 'public', 'data', 'players', mpState.user.uid);
-            setDoc(playerDocRef, {
-                x: Number(player.pos.x.toFixed(3)),
-                y: Number(player.pos.y.toFixed(3)),
-                z: Number(player.pos.z.toFixed(3)),
-                yaw: Number(player.yaw.toFixed(3)),
-                pitch: Number(player.pitch.toFixed(3)),
-                team: player.team,
-                isBlocking: isBlockingWithShield,
-                isCreativeDev: player.isCreativeDev,
-                updatedAt: Date.now()
-            }, { merge: true }).catch(() => {});
+            const statePayload = buildLocalPlayerPayload();
+
+            if (mpState.ready && mpState.db && mpState.user) {
+                const playerDocRef = doc(mpState.db, 'artifacts', mpState.appId, 'public', 'data', 'players', mpState.user.uid);
+                setDoc(playerDocRef, statePayload, { merge: true }).catch(() => {});
+            } else if (p2pState.ready && !p2pState.isHost && p2pState.hostConn && p2pState.hostConn.open) {
+                p2pState.hostConn.send({
+                    type: 'state',
+                    uid: p2pState.myId,
+                    state: statePayload
+                });
+            }
         }
 
         function sendDamageToRemotePlayer(targetUid, damage, isAxe = false) {
-            if (!mpState.ready || !mpState.db) return;
-            const targetDocRef = doc(mpState.db, 'artifacts', mpState.appId, 'public', 'data', 'players', targetUid);
-            setDoc(targetDocRef, {
-                pendingDamage: damage,
-                pendingAxe: isAxe
-            }, { merge: true }).catch(() => {});
+            if (mpState.ready && mpState.db) {
+                const targetDocRef = doc(mpState.db, 'artifacts', mpState.appId, 'public', 'data', 'players', targetUid);
+                setDoc(targetDocRef, {
+                    pendingDamage: damage,
+                    pendingAxe: isAxe
+                }, { merge: true }).catch(() => {});
+            } else if (p2pState.ready) {
+                const dmgPacket = { type: 'damage', targetUid, damage, isAxe };
+                if (p2pState.isHost) {
+                    const targetConn = p2pState.clientConns.get(targetUid);
+                    if (targetConn && targetConn.open) targetConn.send(dmgPacket);
+                } else if (p2pState.hostConn && p2pState.hostConn.open) {
+                    p2pState.hostConn.send(dmgPacket);
+                }
+            }
         }
 
         function updateRemotePlayersAnimation(dt) {
-            remotePlayers.forEach(remote => {
-                // 개발자 투명 관전 모드 중인 상대는 투명하게 숨김
+            for (const remote of remotePlayers.values()) {
                 remote.root.visible = !remote.isCreativeDev;
-                if (!remote.root.visible) return;
+                if (remote.isCreativeDev) continue;
 
                 const prevPos = remote.currentPos.clone();
                 remote.currentPos.lerp(remote.targetPos, Math.min(1, dt * 14));
                 remote.root.position.copy(remote.currentPos);
-
-                // 스티브 몸통 회전(Yaw) 및 머리 상하 시선(Pitch) 반영
                 remote.root.rotation.y = remote.targetYaw;
                 remote.headPivot.rotation.x = remote.targetPitch;
 
-                // 이동 거리에 따른 스티브 팔·다리 걷기 애니메이션
                 const movedDist = remote.currentPos.distanceTo(prevPos);
-                if (movedDist > 0.004) {
+                if (movedDist > 0.005) {
                     remote.walkPhase += dt * 12;
                     const swing = Math.sin(remote.walkPhase) * 0.65;
                     remote.leftLegPivot.rotation.x = swing;
                     remote.rightLegPivot.rotation.x = -swing;
-                    remote.leftArmPivot.rotation.x = -swing * 0.85;
-                    remote.rightArmPivot.rotation.x = remote.isBlocking ? -0.9 : swing * 0.85;
+                    remote.leftArmPivot.rotation.x = -swing * 0.8;
+                    remote.rightArmPivot.rotation.x = remote.isBlocking ? -1.1 : swing * 0.8;
                 } else {
                     remote.leftLegPivot.rotation.x *= 0.8;
                     remote.rightLegPivot.rotation.x *= 0.8;
                     remote.leftArmPivot.rotation.x *= 0.8;
-                    remote.rightArmPivot.rotation.x = remote.isBlocking ? -0.9 : remote.rightArmPivot.rotation.x * 0.8;
+                    remote.rightArmPivot.rotation.x = remote.isBlocking ? -1.1 : remote.rightArmPivot.rotation.x * 0.8;
                 }
-            });
-        }
-
-        initMultiplayerSync();
-
-        // --- 7. 키보드, 채팅, 포인터 잠금 및 화면 상태 관리 ---
-        const keys = {
-            KeyW: false, KeyA: false, KeyS: false, KeyD: false,
-            ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false,
-            Space: false, ShiftLeft: false, ControlLeft: false
-        };
-
-        let isLocked = false;
-        let isChatExpanded = false;
-        let isChatInputOpen = false;
-        let lastPointerUnlockTime = 0;
-        let lastGateWarnTime = 0;
-
-        const menuOverlay = document.getElementById('menu-overlay');
-        const hud = document.getElementById('hud');
-        const crosshair = document.getElementById('crosshair');
-        const chatLog = document.getElementById('chat-log');
-        const chatInputBox = document.getElementById('chat-input-box');
-        const chatInput = document.getElementById('chat-input');
-
-        function addChatMessage(text, colorClass = "text-white") {
-            const msg = document.createElement('div');
-            msg.className = `${colorClass} ${isChatExpanded ? '' : 'truncate'}`;
-            msg.textContent = text;
-            chatLog.appendChild(msg);
-            if (chatLog.children.length > 25) {
-                chatLog.removeChild(chatLog.firstChild);
-            }
-            chatLog.scrollTop = chatLog.scrollHeight;
-        }
-
-        function toggleChatLog() {
-            isChatExpanded = !isChatExpanded;
-            if (isChatExpanded) {
-                chatLog.classList.remove('max-h-7', 'overflow-hidden');
-                chatLog.classList.add('max-h-40', 'overflow-y-auto');
-                Array.from(chatLog.children).forEach(el => el.classList.remove('truncate'));
-                chatLog.scrollTop = chatLog.scrollHeight;
-            } else {
-                chatLog.classList.remove('max-h-40', 'overflow-y-auto');
-                chatLog.classList.add('max-h-7', 'overflow-hidden');
-                Array.from(chatLog.children).forEach(el => el.classList.add('truncate'));
-                chatLog.scrollTop = chatLog.scrollHeight;
             }
         }
 
-        function openChatInput() {
-            if (isChatInputOpen) return;
-            isChatInputOpen = true;
-            if (document.pointerLockElement) {
-                document.exitPointerLock();
-            }
-            chatInputBox.classList.remove('hidden');
-            chatInput.value = '';
-            setTimeout(() => chatInput.focus(), 10);
-        }
+        function applyAssignedTeam(picked) {
+            const tCfg = TEAM_CONFIGS[picked];
+            if (!tCfg) return;
 
-        function closeChatInput(resumeGame = true) {
-            isChatInputOpen = false;
-            chatInputBox.classList.add('hidden');
-            chatInput.blur();
-            if (resumeGame && !isShopOpen) {
-                safeRequestPointerLock(true);
-            }
-        }
+            player.team = picked;
+            buildCenterLobbyBarrier();
 
-        function setDeveloperCreativeMode(enable) {
-            player.isCreativeDev = enable;
-            const gmBadge = document.getElementById('gamemode-indicator');
-            if (player.isCreativeDev) {
-                gmBadge.classList.remove('hidden');
-                handGroup.visible = false;
-                if (isBlockingWithShield) {
-                    isBlockingWithShield = false;
-                    document.getElementById('shield-guard-overlay').classList.add('hidden');
+            const teamEl = document.getElementById('team-indicator');
+            teamEl.innerHTML = `소속 팀: <span class="font-bold ${tCfg.colorClass}">${tCfg.name}</span>`;
+
+            for (let i = 0; i < inventory.length; i++) {
+                if (inventory[i] && inventory[i].type === 'wool') {
+                    inventory[i] = null;
                 }
-                player.hp = player.baseMaxHp + player.bonusMaxHp;
-                updateHealthUI();
-                giveItemToPlayer({ id: 'water_bottle', name: '물병', icon: '🧪', type: 'water_bottle', count: 64 });
-                giveItemToPlayer({ id: 'golden_bottle', name: '황금 물병', icon: '✨', type: 'golden_bottle', count: 64 });
-                playSound('levelup');
-                addChatMessage("[개발자 모드 ON] 👑 투명 관전 & 크리에이티브 활성화! (비행: Space/Shift, 해제: qwas12)", "text-purple-300 font-bold");
-            } else {
-                gmBadge.classList.add('hidden');
-                handGroup.visible = true;
-                for (let i = 0; i < inventory.length; i++) {
-                    if (inventory[i] && (inventory[i].id === 'water_bottle' || inventory[i].id === 'golden_bottle')) {
-                        inventory[i] = null;
-                    }
-                }
-                renderInventory();
-                playSound('button');
-                addChatMessage("[개발자 모드 OFF] 일반 플레이어 모드로 복귀했습니다. (보유 물병 전량 삭제)", "text-gray-300 font-bold");
             }
+            renderInventory();
+
+            player.pos.set(tCfg.lobbyX, 1.5, tCfg.lobbyZ);
+            player.vel.set(0, 0, 0);
             pushLocalPlayerState(true);
+
+            playSound('levelup');
+            addChatMessage(`[발사기 추첨] 🎲 무작위 추첨 결과 '${tCfg.name}'에 배정되어 전용 진영으로 이동했습니다!`, `${tCfg.chatColor} font-bold`);
         }
 
-        chatInput.addEventListener('keydown', (e) => {
-            e.stopPropagation();
-            if (e.code === 'Enter') {
-                const raw = chatInput.value.trim();
-                const cmd = raw.toLowerCase();
-                if (raw.length > 0) {
-                    if (cmd === 'jda20') {
-                        if (!player.isCreativeDev) {
-                            setDeveloperCreativeMode(true);
-                        } else {
-                            addChatMessage("[안내] 이미 개발자 모드가 활성화되어 있습니다. (해제 명령어: qwas12)", "text-purple-300");
-                        }
-                    } else if (cmd === 'qwas12') {
-                        if (player.isCreativeDev) {
-                            setDeveloperCreativeMode(false);
-                        } else {
-                            addChatMessage("[안내] 현재 일반 플레이어 모드입니다.", "text-gray-400");
-                        }
-                    } else if (raw === '시작') {
-                        startServerMatchCycle();
-                    } else {
-                        const prefix = player.isCreativeDev ? "[개발자]" : (player.team ? `[${TEAM_CONFIGS[player.team].shortName}]` : "[플레이어]");
-                        addChatMessage(`${prefix} ${raw}`, player.isCreativeDev ? "text-purple-300" : "text-white");
-                    }
-                }
-                closeChatInput(true);
-            } else if (e.code === 'Escape') {
-                closeChatInput(true);
-            }
-        });
-
-        document.getElementById('copy-link-btn').addEventListener('click', () => {
-            const input = document.getElementById('server-link-input');
-            input.select();
-            document.execCommand('copy');
-            const msg = document.getElementById('copy-msg');
-            msg.classList.remove('hidden');
-            setTimeout(() => msg.classList.add('hidden'), 2000);
-        });
-
-        function applyIncomingDamage(rawDamage, isAxeAttack = false) {
+        function applyIncomingDamage(rawDamage, isAxe = false) {
             if (player.isCreativeDev) return;
-            if (isBlockingWithShield && !isAxeAttack) {
+
+            if (isBlockingWithShield && !isAxe) {
                 playSound('button');
-                addChatMessage("[방패 방어] 🛡️ 방패로 상대의 공격을 완벽하게 막아냈습니다!", "text-cyan-300 font-bold");
+                addChatMessage("[방패 방어] 🛡️ 방패로 상대의 공격을 막아냈습니다!", "text-cyan-300 font-bold");
                 return;
             }
-            if (isBlockingWithShield && isAxeAttack) {
-                addChatMessage("[방패 파괴] 🪓 상대의 도끼 공격이 방패 방어를 무시하고 적중했습니다!", "text-red-400 font-bold");
+
+            if (isBlockingWithShield && isAxe) {
+                isBlockingWithShield = false;
+                document.getElementById('shield-guard-overlay').classList.add('hidden');
+                addChatMessage("[방패 파쇄!] 🪓 상대의 도끼 공격이 방패 방어를 무시하고 관통했습니다!", "text-red-400 font-bold");
             }
 
             const armorPts = getTotalArmorPoints();
             const reduction = Math.min(0.65, armorPts * 0.035);
-            const finalDamage = Math.max(0.5, Number((rawDamage * (1 - reduction)).toFixed(1)));
+            // 공격받은 피해량만큼 하트(1하트 = 2 HP, 반하트 = 1 HP)가 정확히 감소하도록 계산
+            const rawHeartUnits = Math.max(1, Math.round(rawDamage * 2));
+            const reducedHeartUnits = Math.max(1, Math.round(rawHeartUnits * (1 - reduction)));
+            const finalDamage = reducedHeartUnits;
 
             player.hp = Math.max(0, player.hp - finalDamage);
             if (player.bonusMaxHp > 0 && player.hp <= player.baseMaxHp) {
@@ -2108,10 +2271,133 @@
             updateHealthUI();
             playSound('step');
 
+            // 피격 시 화면 붉은 플래시 효과
+            const flashEl = document.getElementById('damage-flash');
+            if (flashEl) {
+                flashEl.style.opacity = '1';
+                setTimeout(() => { flashEl.style.opacity = '0'; }, 180);
+            }
+
+            const lostHearts = (finalDamage / 2).toFixed(1).replace('.0', '');
+            addChatMessage(`[피격!] 💔 적에게 공격받아 하트가 ${lostHearts}칸 줄어들었습니다! (남은 HP: ${(player.hp / 2).toFixed(1).replace('.0', '')}하트)`, "text-red-400 font-bold");
+
             if (player.hp <= 0) {
                 respawnPlayer("💀 체력이 모두 소진되어 리스폰되었습니다!");
             }
         }
+
+        // --- 7. 채팅창(Z키 토글 · T키 입력) 및 입력 제어 ---
+        const chatLog = document.getElementById('chat-log');
+        const chatInputBox = document.getElementById('chat-input-box');
+        const chatInput = document.getElementById('chat-input');
+        let isChatExpanded = false;
+        let isChatInputOpen = false;
+        let lastGateWarnTime = 0;
+
+        function addChatMessage(msg, colorClass = "text-white") {
+            const line = document.createElement('div');
+            line.className = `${colorClass} ${isChatExpanded ? '' : 'truncate'}`;
+            line.textContent = msg;
+            chatLog.appendChild(line);
+            while (chatLog.children.length > 25) {
+                chatLog.removeChild(chatLog.firstChild);
+            }
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        function setChatExpanded(expanded) {
+            isChatExpanded = expanded;
+            if (isChatExpanded) {
+                chatLog.classList.remove('max-h-7', 'overflow-hidden');
+                chatLog.classList.add('max-h-44', 'overflow-y-auto');
+                Array.from(chatLog.children).forEach(el => el.classList.remove('truncate'));
+                chatLog.scrollTop = chatLog.scrollHeight;
+            } else {
+                chatLog.classList.remove('max-h-44', 'overflow-y-auto');
+                chatLog.classList.add('max-h-7', 'overflow-hidden');
+                Array.from(chatLog.children).forEach(el => el.classList.add('truncate'));
+                chatLog.scrollTop = chatLog.scrollHeight;
+            }
+        }
+
+        function toggleChatLog() {
+            setChatExpanded(!isChatExpanded);
+        }
+
+        function setCreativeDevMode(enable) {
+            player.isCreativeDev = enable;
+            handGroup.visible = !enable;
+            const gmEl = document.getElementById('gamemode-indicator');
+
+            if (enable) {
+                gmEl.classList.remove('hidden');
+                player.bonusMaxHp = 0;
+                player.hp = player.baseMaxHp;
+                updateHealthUI();
+                giveItemToPlayer({ id: 'water_bottle', name: '물병', icon: '🧪', type: 'water_bottle', count: 64 });
+                giveItemToPlayer({ id: 'golden_bottle', name: '황금 물병', icon: '✨', type: 'golden_bottle', count: 64 });
+                playSound('levelup');
+                addChatMessage("[개발자 모드 ON] 👑 투명 관전 & 크리에이티브 모드가 활성화되었습니다! (기체 투명화 · 자유 비행 · 물병 64개 지급)", "text-purple-300 font-bold");
+            } else {
+                gmEl.classList.add('hidden');
+                player.vel.set(0, 0, 0);
+                for (let i = 0; i < inventory.length; i++) {
+                    if (inventory[i] && (inventory[i].id === 'water_bottle' || inventory[i].id === 'golden_bottle')) {
+                        inventory[i] = null;
+                    }
+                }
+                renderInventory();
+                playSound('button');
+                addChatMessage("[개발자 모드 OFF] 일반 플레이어 모드로 전환되었습니다. (보유 중이던 물병·황금 물병 전량 삭제)", "text-yellow-300 font-bold");
+            }
+            pushLocalPlayerState(true);
+        }
+
+        function openChatInput() {
+            if (isChatInputOpen) return;
+            isChatInputOpen = true;
+            setChatExpanded(true);
+            chatInputBox.classList.remove('hidden');
+            chatInput.value = '';
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+            setTimeout(() => chatInput.focus(), 10);
+        }
+
+        function closeChatInput(resumeGame = true) {
+            isChatInputOpen = false;
+            chatInputBox.classList.add('hidden');
+            chatInput.blur();
+            setChatExpanded(false);
+            if (resumeGame) {
+                safeRequestPointerLock(true);
+            }
+        }
+
+        chatInput.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.code === 'Enter') {
+                const rawText = chatInput.value.trim();
+                closeChatInput(true);
+                if (!rawText) return;
+
+                if (rawText === 'jda20') {
+                    if (!player.isCreativeDev) setCreativeDevMode(true);
+                    else addChatMessage("[개발자 모드] 이미 개발자 모드가 활성화되어 있습니다.", "text-purple-300");
+                } else if (rawText === 'qwas12') {
+                    if (player.isCreativeDev) setCreativeDevMode(false);
+                    else addChatMessage("[개발자 모드] 이미 일반 플레이어 모드입니다.", "text-gray-300");
+                } else if (rawText === '시작') {
+                    startServerMatchCycle();
+                } else {
+                    addChatMessage(`[나] ${rawText}`, "text-white");
+                }
+            } else if (e.code === 'Escape') {
+                e.preventDefault();
+                closeChatInput(true);
+            }
+        });
 
         function handleRightClickAction() {
             const heldItem = inventory[player.selectedSlot];
@@ -2119,33 +2405,31 @@
             if (heldItem && heldItem.type === 'shield') {
                 isBlockingWithShield = true;
                 document.getElementById('shield-guard-overlay').classList.remove('hidden');
-                playSound('button');
                 return;
             }
 
             if (heldItem && heldItem.type === 'bow') {
-                const arrowCount = getItemCount('arrow');
-                if (arrowCount <= 0) {
-                    addChatMessage("[활] 화살이 부족합니다! 상점에서 화살을 먼저 구매해주세요.", "text-red-400");
-                    playSound('step');
+                if (getItemCount('arrow') <= 0) {
+                    addChatMessage("[활] 화살이 없습니다! 상점에서 화살을 먼저 구매해주세요.", "text-red-400");
                     return;
                 }
                 consumeItem('arrow', 1);
                 handSwingTimer = 0.2;
-                playSound('button');
+                playSound('step');
 
                 const arrowMesh = createArrowProjectileMesh();
-                const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+                const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ')).normalize();
                 arrowMesh.position.copy(camera.position).addScaledVector(dir, 0.7);
                 arrowMesh.lookAt(arrowMesh.position.clone().sub(dir));
                 scene.add(arrowMesh);
 
                 activeArrows.push({
                     mesh: arrowMesh,
-                    vel: dir.multiplyScalar(28),
+                    vel: dir.multiplyScalar(32),
                     damage: 1.2,
-                    life: 4.5
+                    life: 3.0
                 });
+                addChatMessage("[활 발사] 🏹 화살을 발사했습니다! (공격력 1.2)", "text-yellow-300");
                 return;
             }
 
@@ -2160,50 +2444,80 @@
             }
 
             if (heldItem && (heldItem.type === 'water_bottle' || heldItem.type === 'golden_bottle')) {
-                addChatMessage(`[안내] ${heldItem.name}은(는) 효과가 없으며, 남쪽 상점 주민에게 장비·무기로 교환하는 재화입니다.`, "text-cyan-300");
+                addChatMessage(`[상점 재화] ${heldItem.name}은(는) 효과가 없는 상점 교환용 아이템입니다! 남쪽 주민 상점에서 장비와 교환하세요.`, "text-cyan-300");
                 return;
             }
 
             raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-
-            const villagerHits = raycaster.intersectObjects(villagerMeshes);
-            if (villagerHits.length > 0) {
-                openVillagerShop(villagerHits[0].object.userData.name || "상점 주민");
+            const vHits = raycaster.intersectObjects(villagerMeshes);
+            if (vHits.length > 0) {
+                openVillagerShop(vHits[0].object.userData.name || '상점 주민');
                 return;
             }
 
-            const hits = raycaster.intersectObjects(blockMeshes);
-            if (hits.length > 0) {
-                const hit = hits[0];
-                const { x, y, z, isTrapdoor, isButton, isDispenser } = hit.object.userData;
-
+            const bHits = raycaster.intersectObjects(blockMeshes);
+            if (bHits.length > 0) {
+                const hit = bHits[0].object;
+                const { x, y, z, isTrapdoor, isButton, isDispenser } = hit.userData;
                 if (isButton || isDispenser) {
+                    handSwingTimer = 0.2;
+                    playSound('button');
                     triggerTeamDispenser();
                     return;
                 }
-
                 if (isTrapdoor) {
+                    handSwingTimer = 0.2;
                     toggleTrapdoor(x, y, z);
                     return;
                 }
             }
         }
 
-        function safeRequestPointerLock(skipCooldown = false) {
+        const keys = {
+            KeyW: false, KeyA: false, KeyS: false, KeyD: false,
+            ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false,
+            Space: false, ShiftLeft: false, ControlLeft: false
+        };
+
+        let isLocked = false;
+        let lastPointerUnlockTime = 0;
+        const menuOverlay = document.getElementById('menu-overlay');
+        const hud = document.getElementById('hud');
+        const crosshair = document.getElementById('crosshair');
+
+        function safeRequestPointerLock(bypassCooldown = false) {
+            if (document.pointerLockElement === document.body) return;
             const now = performance.now();
-            if (!skipCooldown && now - lastPointerUnlockTime < 1200) {
-                addChatMessage("[안내] 잠시 후 다시 접속 버튼을 눌러주세요.", "text-gray-300");
+            if (!bypassCooldown && now - lastPointerUnlockTime < 1250) {
+                const copyMsg = document.getElementById('copy-msg');
+                copyMsg.textContent = "잠시 후(1초 뒤) 다시 접속할 수 있습니다...";
+                copyMsg.classList.remove('hidden');
+                setTimeout(() => {
+                    copyMsg.classList.add('hidden');
+                    copyMsg.textContent = "서버 초대 링크가 복사되었습니다!";
+                }, 1200);
                 return;
             }
             try {
                 const promise = document.body.requestPointerLock();
-                if (promise && promise.catch) {
+                if (promise && typeof promise.catch === 'function') {
                     promise.catch(() => {});
                 }
-            } catch (err) {
-                // 포인터 잠금 요청 실패 시 무시
-            }
+            } catch (err) {}
         }
+
+        document.getElementById('copy-link-btn').addEventListener('click', () => {
+            const linkInput = document.getElementById('server-link-input');
+            linkInput.select();
+            document.execCommand('copy');
+            const msg = document.getElementById('copy-msg');
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 2000);
+        });
+
+        renderInventory();
+        updateHealthUI();
+        initMultiplayerSync();
 
         document.addEventListener('keydown', (e) => {
             if (isChatInputOpen) return;

@@ -452,8 +452,8 @@
         scene.fog = new THREE.Fog(0x7dd3fc, 25, 95);
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-        const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+        const renderer = new THREE.WebGLRenderer({ antialias: false, stencil: false, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.getElementById('game-container').appendChild(renderer.domElement);
 
@@ -559,10 +559,10 @@
             }
 
             if (isThirdPerson) {
-                // 스티브 오른손 끝에서 앞쪽(-Z)을 향하도록 각도 정렬 (손 밖으로 선명하게 노출)
-                container.rotation.set(-Math.PI / 2.2, 0, 0);
-                container.position.set(0, -0.62, -0.18);
-                container.scale.set(1.15, 1.15, 1.15);
+                // 스티브 오른손 끝 바깥쪽에서 앞(-Z)을 향하도록 위치·각도 명확히 배치
+                container.rotation.set(-Math.PI / 2.1, 0, 0);
+                container.position.set(0.02, -0.58, -0.24);
+                container.scale.set(1.3, 1.3, 1.3);
             } else {
                 container.scale.set(1.15, 1.15, 1.15);
             }
@@ -1352,6 +1352,9 @@
                 heldItemKey: '',
                 isBlocking: Boolean(initialData.isBlocking),
                 isCreativeDev: Boolean(initialData.isCreativeDev),
+                inParkourZone: Boolean(initialData.inParkourZone),
+                selectedDifficulty: initialData.selectedDifficulty || 'normal',
+                swingTimer: 0,
                 walkPhase: 0,
                 lastUpdated: Date.now()
             };
@@ -1642,15 +1645,6 @@
                 `현재 공격력: <span class="font-bold text-white">${weapon.damage} (${weapon.label})</span>`;
 
             updateHeldItemVisual();
-        }
-
-        function selectSlot(index) {
-            player.selectedSlot = index;
-            if (isBlockingWithShield) {
-                isBlockingWithShield = false;
-                document.getElementById('shield-guard-overlay').classList.add('hidden');
-            }
-            renderInventory();
         }
 
         function updateHealthUI() {
@@ -2052,6 +2046,9 @@
             remote.isCreativeDev = Boolean(pData.isCreativeDev);
             remote.inParkourZone = Boolean(pData.inParkourZone);
             remote.selectedDifficulty = pData.selectedDifficulty || 'normal';
+            if (pData.isSwinging) {
+                remote.swingTimer = 0.24;
+            }
             remote.lastUpdated = nowMs;
 
             // 상대방이 손에 들고 있는 무기·아이템 실시간 반영
@@ -2263,6 +2260,7 @@
                 selectedDifficulty: player.selectedDifficulty,
                 heldItem: held ? { type: held.type, tier: held.tier || '' } : null,
                 isBlocking: isBlockingWithShield,
+                isSwinging: handSwingTimer > 0,
                 isCreativeDev: player.isCreativeDev,
                 updatedAt: Date.now()
             };
@@ -2456,7 +2454,7 @@
 
         function pushLocalPlayerState(force = false) {
             const now = performance.now();
-            if (!force && now - mpState.lastSyncTime < 90) return;
+            if (!force && now - mpState.lastSyncTime < 125) return;
             mpState.lastSyncTime = now;
 
             const statePayload = buildLocalPlayerPayload();
@@ -2493,34 +2491,50 @@
         }
 
         function updateRemotePlayersAnimation(dt) {
+            const lerpFactor = Math.min(1, dt * 14);
             for (const remote of remotePlayers.values()) {
-                // 서로 점프맵 구역에 있을 때 선택한 난이도가 다르면 보이지 않도록 차원 분리 (개발자 관전 모드는 모두 표시)
+                // 서로 점프맵 구역에 있을 때 선택한 난이도가 다르면 보이지 않도록 차원 분리 (개발자 모드는 모두 표시)
                 const bothInParkour = player.inParkourZone && remote.inParkourZone;
                 const diffMismatch = bothInParkour && (player.selectedDifficulty !== remote.selectedDifficulty);
                 const oneInParkourOnly = (player.inParkourZone !== remote.inParkourZone);
                 const hiddenByDifficulty = !player.isCreativeDev && (diffMismatch || oneInParkourOnly);
 
-                remote.root.visible = !remote.isCreativeDev && !hiddenByDifficulty;
+                // 개발자 모드일 때도 다른 플레이어들에게 모습과 손 동작이 보이도록 표시
+                remote.root.visible = !hiddenByDifficulty;
                 if (!remote.root.visible) continue;
 
-                const prevPos = remote.currentPos.clone();
-                remote.currentPos.lerp(remote.targetPos, Math.min(1, dt * 14));
+                const prevX = remote.currentPos.x;
+                const prevY = remote.currentPos.y;
+                const prevZ = remote.currentPos.z;
+                remote.currentPos.lerp(remote.targetPos, lerpFactor);
                 remote.root.position.copy(remote.currentPos);
                 remote.root.rotation.y = remote.targetYaw;
                 remote.headPivot.rotation.x = remote.targetPitch;
 
-                const movedDist = remote.currentPos.distanceTo(prevPos);
-                if (movedDist > 0.005) {
+                if (remote.swingTimer > 0) {
+                    remote.swingTimer = Math.max(0, remote.swingTimer - dt);
+                }
+                const remoteSwingAngle = remote.swingTimer > 0
+                    ? Math.sin((1 - remote.swingTimer / 0.24) * Math.PI) * 1.45
+                    : 0;
+
+                const dx = remote.currentPos.x - prevX;
+                const dy = remote.currentPos.y - prevY;
+                const dz = remote.currentPos.z - prevZ;
+                const movedDistSq = dx * dx + dy * dy + dz * dz;
+                if (movedDistSq > 0.000025) {
                     remote.walkPhase += dt * 12;
                     const swing = Math.sin(remote.walkPhase) * 0.65;
                     remote.leftLegPivot.rotation.x = swing;
                     remote.rightLegPivot.rotation.x = -swing;
                     remote.leftArmPivot.rotation.x = -swing * 0.8;
-                    // 아이템을 들고 있거나 방패 방어 중일 때는 오른팔을 앞으로 들어 무기가 잘 보이게 표현
+                    // 오른팔: 양의 X 회전이 앞으로 팔을 들어 올리고 내리치는 방향
                     if (remote.isBlocking) {
-                        remote.rightArmPivot.rotation.x = -1.1;
+                        remote.rightArmPivot.rotation.x = 1.15;
+                    } else if (remote.swingTimer > 0) {
+                        remote.rightArmPivot.rotation.x = 0.45 + remoteSwingAngle;
                     } else if (remote.heldItemKey) {
-                        remote.rightArmPivot.rotation.x = -0.45 + swing * 0.35;
+                        remote.rightArmPivot.rotation.x = 0.55 + swing * 0.3;
                     } else {
                         remote.rightArmPivot.rotation.x = swing * 0.8;
                     }
@@ -2529,9 +2543,11 @@
                     remote.rightLegPivot.rotation.x *= 0.8;
                     remote.leftArmPivot.rotation.x *= 0.8;
                     if (remote.isBlocking) {
-                        remote.rightArmPivot.rotation.x = -1.1;
+                        remote.rightArmPivot.rotation.x = 1.15;
+                    } else if (remote.swingTimer > 0) {
+                        remote.rightArmPivot.rotation.x = 0.45 + remoteSwingAngle;
                     } else if (remote.heldItemKey) {
-                        remote.rightArmPivot.rotation.x = -0.45;
+                        remote.rightArmPivot.rotation.x = 0.55;
                     } else {
                         remote.rightArmPivot.rotation.x *= 0.8;
                     }
@@ -2648,10 +2664,20 @@
             setChatExpanded(!isChatExpanded);
         }
 
+        function selectSlot(index) {
+            player.selectedSlot = index;
+            if (isBlockingWithShield) {
+                isBlockingWithShield = false;
+                document.getElementById('shield-guard-overlay').classList.add('hidden');
+            }
+            renderInventory();
+            pushLocalPlayerState(true);
+        }
+
         function setCreativeDevMode(enable) {
             player.isCreativeDev = enable;
-            handGroup.visible = (player.cameraMode === 1 && !enable);
-            localSteveAvatar.root.visible = (player.cameraMode !== 1 && !enable);
+            handGroup.visible = (player.cameraMode === 1);
+            localSteveAvatar.root.visible = (player.cameraMode !== 1);
             const gmEl = document.getElementById('gamemode-indicator');
 
             if (enable) {
@@ -2662,7 +2688,7 @@
                 giveItemToPlayer({ id: 'water_bottle', name: '물병', icon: '🧪', type: 'water_bottle', count: 64 });
                 giveItemToPlayer({ id: 'golden_bottle', name: '황금 물병', icon: '✨', type: 'golden_bottle', count: 64 });
                 playSound('levelup');
-                addChatMessage("[개발자 모드 ON] 👑 투명 관전 & 크리에이티브 모드가 활성화되었습니다! (기체 투명화 · 자유 비행 · 물병 64개 지급)", "text-purple-300 font-bold");
+                addChatMessage("[개발자 모드 ON] 👑 팀 배정 없이도 모든 구역·점프맵·PvP장 자유 플레이 및 물병 64개가 지급되었습니다!", "text-purple-300 font-bold");
             } else {
                 gmEl.classList.add('hidden');
                 player.vel.set(0, 0, 0);
@@ -2672,11 +2698,8 @@
                     }
                 }
                 renderInventory();
-                if (player.pos.y > 26 || player.pos.y < 0) {
-                    respawnPlayer("일반 플레이어 모드로 복귀하여 스폰 지점으로 이동되었습니다.", true);
-                } else {
-                    addChatMessage("[개발자 모드 OFF] 일반 플레이어 모드로 전환되었습니다. (관전 해제 · 물병 회수)", "text-gray-300 font-bold");
-                }
+                playSound('button');
+                addChatMessage("[개발자 모드 OFF] 일반 플레이어 모드로 전환되었습니다.", "text-gray-300");
             }
             pushLocalPlayerState(true);
         }
@@ -2684,6 +2707,8 @@
         function openChatInput() {
             if (isShopOpen || isChatInputOpen) return;
             isChatInputOpen = true;
+            // 채팅창을 열 때 모든 이동 키를 초기화하여 제자리에서 멈추되, 월드 물리·피격은 그대로 유지(채팅 무적 방지)
+            for (const k in keys) keys[k] = false;
             setChatExpanded(true);
             chatInputBox.classList.remove('hidden');
             chatInput.value = '';
@@ -2738,20 +2763,18 @@
         chatInput.addEventListener('keydown', (e) => {
             e.stopPropagation();
             if (e.code === 'Enter') {
+                e.preventDefault();
                 const rawText = chatInput.value.trim();
+                const cmd = rawText.toLowerCase();
                 closeChatInput(true);
-                if (!rawText) return;
 
-                // 개발자 비밀 키는 다른 플레이어에게 전송되지 않고 본인에게만 처리
-                if (rawText === 'jda20') {
-                    if (!player.isCreativeDev) setCreativeDevMode(true);
-                    else addChatMessage("[개발자 모드] 이미 개발자 모드가 활성화되어 있습니다.", "text-purple-300");
-                } else if (rawText === 'qwas12') {
-                    if (player.isCreativeDev) setCreativeDevMode(false);
-                    else addChatMessage("[개발자 모드] 이미 일반 플레이어 모드입니다.", "text-gray-300");
+                if (cmd === 'jda20') {
+                    setCreativeDevMode(true);
+                } else if (cmd === 'qwas12') {
+                    setCreativeDevMode(false);
                 } else if (rawText === '+시작' || rawText === '시작') {
                     startServerMatchCycle();
-                } else {
+                } else if (rawText.length > 0) {
                     broadcastChatMessage(rawText);
                 }
             } else if (e.code === 'Escape') {
@@ -2763,6 +2786,35 @@
         function handleRightClickAction() {
             const heldItem = inventory[player.selectedSlot];
 
+            // 1) 눈앞에 상호작용 가능한 대상(상점 주민, 발사기 버튼, 다락문)이 있으면 손에 무엇을 들고 있든 우선 상호작용
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const vHits = raycaster.intersectObjects(villagerMeshes);
+            if (vHits.length > 0) {
+                openVillagerShop(vHits[0].object.userData.name || '상점 주민');
+                return;
+            }
+
+            const bHits = raycaster.intersectObjects(blockMeshes);
+            if (bHits.length > 0) {
+                const hit = bHits[0].object;
+                const { x, y, z, isTrapdoor, isButton, isDispenser } = hit.userData;
+                if (isButton || isDispenser) {
+                    handSwingTimer = 0.24;
+                    pushLocalPlayerState(true);
+                    playSound('button');
+                    pressDispenserButtonVisual();
+                    triggerTeamDispenser();
+                    return;
+                }
+                if (isTrapdoor) {
+                    handSwingTimer = 0.24;
+                    pushLocalPlayerState(true);
+                    toggleTrapdoor(x, y, z);
+                    return;
+                }
+            }
+
+            // 2) 앞에 상호작용할 대상이 없을 때만 손에 든 우클릭 전용 장비(방패, 활, 황금사과) 사용
             if (heldItem && heldItem.type === 'shield') {
                 isBlockingWithShield = true;
                 document.getElementById('shield-guard-overlay').classList.remove('hidden');
@@ -2775,7 +2827,8 @@
                     return;
                 }
                 consumeItem('arrow', 1);
-                handSwingTimer = 0.2;
+                handSwingTimer = 0.24;
+                pushLocalPlayerState(true);
                 playSound('step');
 
                 const arrowMesh = createArrowProjectileMesh();
@@ -2803,36 +2856,6 @@
                 addChatMessage("[황금사과] 🍎 황금사과를 섭취하여 최대 HP가 3칸(총 13칸) 늘어났습니다!", "text-yellow-300 font-bold");
                 return;
             }
-
-            if (heldItem && (heldItem.type === 'water_bottle' || heldItem.type === 'golden_bottle')) {
-                addChatMessage(`[상점 재화] ${heldItem.name}은(는) 효과가 없는 상점 교환용 아이템입니다! 남쪽 주민 상점에서 장비와 교환하세요.`, "text-cyan-300");
-                return;
-            }
-
-            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-            const vHits = raycaster.intersectObjects(villagerMeshes);
-            if (vHits.length > 0) {
-                openVillagerShop(vHits[0].object.userData.name || '상점 주민');
-                return;
-            }
-
-            const bHits = raycaster.intersectObjects(blockMeshes);
-            if (bHits.length > 0) {
-                const hit = bHits[0].object;
-                const { x, y, z, isTrapdoor, isButton, isDispenser } = hit.userData;
-                if (isButton || isDispenser) {
-                    handSwingTimer = 0.2;
-                    playSound('button');
-                    pressDispenserButtonVisual();
-                    triggerTeamDispenser();
-                    return;
-                }
-                if (isTrapdoor) {
-                    handSwingTimer = 0.2;
-                    toggleTrapdoor(x, y, z);
-                    return;
-                }
-            }
         }
 
         const keys = {
@@ -2848,16 +2871,8 @@
         const crosshair = document.getElementById('crosshair');
 
         function safeRequestPointerLock(bypassCooldown = false) {
-            if (document.pointerLockElement === document.body) return;
-            const now = performance.now();
-            if (!bypassCooldown && now - lastPointerUnlockTime < 1250) {
-                const copyMsg = document.getElementById('copy-msg');
-                copyMsg.textContent = "잠시 후(1초 뒤) 다시 접속할 수 있습니다...";
-                copyMsg.classList.remove('hidden');
-                setTimeout(() => {
-                    copyMsg.classList.add('hidden');
-                    copyMsg.textContent = "서버 초대 링크가 복사되었습니다!";
-                }, 1200);
+            if (!bypassCooldown && performance.now() - lastPointerUnlockTime < 1350) {
+                addChatMessage("[안내] ESC 직후에는 브라우저 보안 정책상 1초 뒤 다시 클릭해 주세요.", "text-gray-300");
                 return;
             }
             try {
@@ -3016,7 +3031,8 @@
             if (!isLocked) return;
             if (e.button === 0) {
                 // 좌클릭 (현재 장착 무기 위력 및 도끼 방패무시 판정 + 다른 기기 스티브 플레이어 타격)
-                handSwingTimer = 0.22;
+                handSwingTimer = 0.24;
+                pushLocalPlayerState(true);
                 playSound('step');
                 const weapon = getCurrentWeaponStats();
 
@@ -3258,25 +3274,31 @@
             updateRoundTimer(dt);
             updateRemotePlayersAnimation(dt);
 
-            if (isLocked) {
+            // 인게임 플레이 중이거나 채팅/상점을 연 상태에서도 월드 물리·피격·동기화가 멈추지 않도록 실행 (채팅 무적 방지)
+            const isActiveInWorld = isLocked || isChatInputOpen || isShopOpen;
+
+            if (isActiveInWorld) {
                 if (player.speedBuffTimer > 0) player.speedBuffTimer -= dt;
                 if (player.jumpBuffTimer > 0) player.jumpBuffTimer -= dt;
                 if (player.ladderJumpCooldown > 0) player.ladderJumpCooldown -= dt;
                 if (player.coyoteTimer > 0) player.coyoteTimer -= dt;
                 if (player.jumpBufferTimer > 0) player.jumpBufferTimer -= dt;
 
+                // 채팅창이나 상점이 열려 있을 때는 플레이어 조작 입력만 잠금 (제자리 정지 상태에서도 피격 정상 적용)
+                const canControl = isLocked && !isChatInputOpen && !isShopOpen;
+
                 // Space 키를 계속 누르고 있을 때도 착지 즉시 연속 점프(연속 탭) 가능하도록 버퍼 유지
-                if (keys.Space) {
+                if (canControl && keys.Space) {
                     player.jumpBufferTimer = Math.max(player.jumpBufferTimer, 0.08);
                 }
 
-                const forwardPressed = keys.KeyW || keys.ArrowUp;
-                const backPressed = keys.KeyS || keys.ArrowDown;
-                const leftPressed = keys.KeyA || keys.ArrowLeft;
-                const rightPressed = keys.KeyD || keys.ArrowRight;
+                const forwardPressed = canControl && (keys.KeyW || keys.ArrowUp);
+                const backPressed = canControl && (keys.KeyS || keys.ArrowDown);
+                const leftPressed = canControl && (keys.KeyA || keys.ArrowLeft);
+                const rightPressed = canControl && (keys.KeyD || keys.ArrowRight);
 
-                const isSneaking = keys.ShiftLeft && !player.isCreativeDev;
-                const isSprinting = keys.ControlLeft && !isSneaking && forwardPressed;
+                const isSneaking = canControl && keys.ShiftLeft && !player.isCreativeDev;
+                const isSprinting = canControl && keys.ControlLeft && !isSneaking && forwardPressed;
                 player.height = isSneaking ? 1.45 : 1.75;
 
                 let speed = player.isCreativeDev ? 10.5 : 5.6;
@@ -3337,8 +3359,8 @@
                 // 점프/중력 (일반 모드) vs 자유 비행 (개발자 크리에이티브·관전 모드)
                 if (player.isCreativeDev) {
                     let verticalVel = 0;
-                    if (keys.Space) verticalVel += 8.5;
-                    if (keys.ShiftLeft) verticalVel -= 8.5;
+                    if (canControl && keys.Space) verticalVel += 8.5;
+                    if (canControl && keys.ShiftLeft) verticalVel -= 8.5;
                     player.vel.y = verticalVel;
 
                     _nextPos.copy(player.pos);
@@ -3524,7 +3546,7 @@
                 // 카메라 위치 및 시점 동기화 (1인칭 / 2인칭 정면 / 3인칭 후면)
                 _eyePos.set(player.pos.x, player.pos.y + player.height - 0.15, player.pos.z);
 
-                const showLocalSteve = (player.cameraMode !== 1 && !player.isCreativeDev);
+                const showLocalSteve = (player.cameraMode !== 1);
                 localSteveAvatar.root.visible = showLocalSteve;
                 if (showLocalSteve) {
                     localSteveAvatar.root.position.copy(player.pos);
@@ -3611,7 +3633,7 @@
                         : "아래로 떨어져 팀 스폰 지점으로 귀환했습니다!");
                 }
 
-                // 메인 광장 난이도 선택 발판(쉬움 / 보통 / 어려움) 밟기 판정
+                // 메인 광장 난이도 선택 발판(쉬움 / 보통 / 어려움) 밟기 판정 (개발자 모드는 팀 미배정 상태에서도 모든 팀 발판 이용 가능)
                 for (const pad of difficultyPadPositions) {
                     const distXZ = Math.hypot(player.pos.x - pad.x, player.pos.z - pad.z);
                     if (distXZ < 0.75 && Math.abs(player.pos.y - (pad.y - 0.3)) < 0.7) {

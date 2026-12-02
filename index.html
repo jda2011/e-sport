@@ -168,6 +168,8 @@
                 <div class="font-bold text-green-400">● SERVER: KR-PARKOUR-PVP (최대 10명)</div>
                 <div id="network-status-indicator" class="text-cyan-300 font-bold text-xs">🌐 공용 서버 연결 중...</div>
                 <div id="online-count-indicator" class="text-emerald-300 font-bold text-xs">👥 현재 접속 인원: 1 / 10명</div>
+                <div id="nickname-indicator" class="text-amber-300 font-bold text-xs">🪪 내 닉네임: P1n1</div>
+                <div id="camera-view-indicator" class="text-sky-300 font-bold text-xs">🎥 카메라 시점: 1인칭 [F4 전환]</div>
                 <div id="gamemode-indicator" class="hidden text-purple-300 font-bold">👑 게임 모드: 개발자 (크리에이티브 · 관전)</div>
                 <div id="zone-indicator" class="text-yellow-300 font-bold">현재 구역: 중앙 스폰 광장</div>
                 <div id="team-indicator" class="text-gray-300">소속 팀: <span class="font-bold text-white">미배정 (발사기 버튼 클릭)</span></div>
@@ -262,11 +264,11 @@
                 <div><span class="text-yellow-300 font-bold">방향키 / WASD</span> : 이동</div>
                 <div><span class="text-yellow-300 font-bold">Space / Shift</span> : 점프·상승 / 웅크리기·하강</div>
                 <div><span class="text-yellow-300 font-bold">Ctrl</span> : 달리기 (화살표 병행 추천)</div>
+                <div><span class="text-yellow-300 font-bold">F4 / U 키</span> : 1·2·3인칭 전환 / 게임 재설정</div>
                 <div><span class="text-yellow-300 font-bold">T / Z / F 키</span> : 채팅 / 채팅창 / 전체화면</div>
                 <div><span class="text-cyan-300 font-bold">마우스 우클릭</span> : 다락문 열기/닫기 & 버튼</div>
                 <div><span class="text-red-400 font-bold">마우스 좌클릭</span> : 타격 / 상호작용</div>
-                <div><span class="text-green-400 font-bold">숫자 1 ~ 9</span> : 핫바 슬롯 선택</div>
-                <div><span class="text-gray-300 font-bold">R 키</span> : 스폰 지점 귀환</div>
+                <div><span class="text-green-400 font-bold">숫자 1 ~ 9 / R</span> : 핫바 선택 / 스폰 귀환</div>
             </div>
         </div>
 
@@ -440,7 +442,8 @@
         scene.fog = new THREE.Fog(0x7dd3fc, 25, 95);
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-        const renderer = new THREE.WebGLRenderer({ antialias: false });
+        const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.getElementById('game-container').appendChild(renderer.domElement);
 
@@ -466,7 +469,8 @@
 
         // 손에 쥔 아이템 3D 모델 컨테이너 (검, 도끼, 사과, 활, 방패, 물병 등 형태별 렌더링)
         const heldItemGroup = new THREE.Group();
-        heldItemGroup.position.set(-0.04, 0.12, -0.22);
+        heldItemGroup.position.set(-0.02, 0.14, -0.34);
+        heldItemGroup.rotation.set(-0.25, 0.15, 0.08);
         handGroup.add(heldItemGroup);
 
         camera.add(handGroup);
@@ -474,6 +478,86 @@
         const activeArrows = [];
         const stuckArrows = [];
         let isBlockingWithShield = false;
+
+        // 공용 3D 아이템 메쉬 생성기 (1인칭 오른손 및 3인칭/타 플레이어 스티브 오른손 공용)
+        function buildHeldItemMesh(itemSpec, isThirdPerson = false) {
+            const container = new THREE.Group();
+            if (!itemSpec || !itemSpec.type) return container;
+
+            const tierColors = {
+                wood: 0xb45309,
+                iron: 0xe5e7eb,
+                diamond: 0x22d3ee,
+                netherite: 0x52525b
+            };
+
+            if (itemSpec.type === 'sword') {
+                const bladeMat = new THREE.MeshLambertMaterial({ color: tierColors[itemSpec.tier] || 0xe5e7eb });
+                const hiltMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+                const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), hiltMat);
+                const guard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.07), hiltMat);
+                guard.position.set(0, 0.09, 0);
+                const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.035), bladeMat);
+                blade.position.set(0, 0.33, 0);
+                container.add(handle, guard, blade);
+            } else if (itemSpec.type === 'axe') {
+                const headMat = new THREE.MeshLambertMaterial({ color: tierColors[itemSpec.tier] || 0xe5e7eb });
+                const shaftMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+                const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.06), shaftMat);
+                shaft.position.set(0, 0.18, 0);
+                const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.06), headMat);
+                head.position.set(-0.09, 0.35, 0);
+                container.add(shaft, head);
+            } else if (itemSpec.type === 'golden_apple') {
+                const appleMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+                const stemMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+                const leafMat = new THREE.MeshLambertMaterial({ color: 0x22c55e });
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), appleMat);
+                body.position.set(0, 0.1, 0);
+                const stem = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.08, 0.035), stemMat);
+                stem.position.set(0, 0.23, 0);
+                const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.035, 0.05), leafMat);
+                leaf.position.set(0.04, 0.23, 0);
+                container.add(body, stem, leaf);
+            } else if (itemSpec.type === 'shield') {
+                const woodMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+                const rimMat = new THREE.MeshLambertMaterial({ color: 0x9ca3af });
+                const board = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.44, 0.05), woodMat);
+                const rim = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.48, 0.03), rimMat);
+                board.position.set(-0.06, 0.14, -0.05);
+                rim.position.set(-0.06, 0.14, -0.06);
+                container.add(board, rim);
+            } else if (itemSpec.type === 'bow') {
+                const bowMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+                const stringMat = new THREE.MeshBasicMaterial({ color: 0xf3f4f6 });
+                const limb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.06), bowMat);
+                const string = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.52, 0.02), stringMat);
+                limb.position.set(0, 0.18, -0.05);
+                string.position.set(0, 0.18, 0.05);
+                container.add(limb, string);
+            } else if (itemSpec.type === 'arrow') {
+                container.add(createArrowProjectileMesh());
+            } else if (itemSpec.type === 'water_bottle' || itemSpec.type === 'golden_bottle') {
+                const liquidColor = itemSpec.type === 'golden_bottle' ? 0xfacc15 : 0x38bdf8;
+                const bottleMat = new THREE.MeshLambertMaterial({ color: liquidColor, transparent: true, opacity: 0.9 });
+                const corkMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+                const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.18), bottleMat);
+                body.position.set(0, 0.1, 0);
+                const cork = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.09), corkMat);
+                cork.position.set(0, 0.24, 0);
+                container.add(body, cork);
+            }
+
+            if (isThirdPerson) {
+                // 스티브 오른손 끝에서 앞쪽(-Z)을 향하도록 각도 정렬 (손 밖으로 선명하게 노출)
+                container.rotation.set(-Math.PI / 2.2, 0, 0);
+                container.position.set(0, -0.62, -0.18);
+                container.scale.set(1.15, 1.15, 1.15);
+            } else {
+                container.scale.set(1.15, 1.15, 1.15);
+            }
+            return container;
+        }
 
         function createArrowProjectileMesh() {
             const group = new THREE.Group();
@@ -854,45 +938,35 @@
                     }
                 }
 
+                // 쉬움 / 보통 / 어려움 발판 및 안내 표지판 (z = -4 발판, z = -5 표지판)
                 const pads = [
-                    { dx: -2, diff: 'easy', mat: 'easyPad', title: '[쉬움 난이도]', sub: '기본 물병 100%', color: '#86efac' },
+                    { dx: -2, diff: 'easy', mat: 'easyPad', title: '[쉬움 난이도]', sub: '기본 물병 100%', color: '#4ade80' },
                     { dx: 0, diff: 'normal', mat: 'normalPad', title: '[보통 난이도]', sub: '황금 물병 5%', color: '#fde047' },
-                    { dx: 2, diff: 'hard', mat: 'hardPad', title: '[어려움 난이도]', sub: '황금 물병 100%', color: '#fca5a5' }
+                    { dx: 2, diff: 'hard', mat: 'hardPad', title: '[어려움 난이도]', sub: '황금 물병 100%', color: '#f87171' }
                 ];
+
                 pads.forEach(p => {
                     const px = tCfg.lobbyX + p.dx;
-                    const pz = -4;
-                    addBlock(px, 0, pz, p.mat, false);
-                    addBlock(px, 1, pz, 'trapdoor', false, { isTrapdoor: true, isOpen: true, isGoalPlate: true });
-                    // 발판 바로 뒤쪽(z = -5)에 표지판 설치
-                    createMinecraftSign(px, 1, pz - 1, p.title, p.sub, p.color);
-                    difficultyPadPositions.push({
-                        x: px,
-                        y: 1,
-                        z: pz,
-                        team: tCfg.id,
-                        difficulty: p.diff,
-                        label: `${p.title} (${p.sub})`
-                    });
+                    addBlock(px, 1, -4, p.mat, false, { isTrapdoor: true, isOpen: true });
+                    difficultyPadPositions.push({ x: px, y: 1, z: -4, difficulty: p.diff, team: tCfg.id });
+                    createMinecraftSign(px, 1, -5, p.title, p.sub, p.color);
                 });
             });
 
-            // 초기 기본 점프맵(보통 난이도) 생성
-            buildCoursesForDifficulty('normal');
-
-            // 3) 점프맵 독립 공간 4팀 구역 분리 투명벽 (x = -12, 0, 12, z: -55 ~ -130, y: 1 ~ 28)
+            // 3) 점프맵 독립 공간 4팀 구역 분리 투명벽 (성능 최적화를 위해 팀당 1개의 통합 투명벽 메쉬로 생성)
             [-12, 0, 12].forEach(wallX => {
+                const barrierMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 28, 76), materials.barrier);
+                barrierMesh.position.set(wallX, 14.5, -92.5);
+                scene.add(barrierMesh);
                 for (let z = -55; z >= -130; z--) {
                     for (let y = 1; y <= 28; y++) {
-                        addBlock(wallX, y, z, 'barrier', false, { isBarrier: true });
+                        blocks.set(`${wallX},${y},${z}`, { type: 'barrier', mesh: barrierMesh, isBarrier: true });
                     }
                 }
             });
 
             // 4) 메인 광장 팀 배정 발사기(y=2) + 아래쪽 돌 버튼(y=1)
-            addBlock(0, 1, -2, 'stone', false);
-            addBlock(0, 2, -2, 'dispenser', false, { isDispenser: true });
-            addBlock(0, 1, -1, 'button', false, { isButton: true });
+            ensureDispenserExists();
 
             // 5) 남쪽: 4팀 상점 구역 및 팀별 분리 투명벽 (x: -16 ~ 16, z: 7 ~ 30)
             for (let x = -16; x <= 16; x++) {
@@ -909,9 +983,12 @@
             }
 
             [-8, 0, 8].forEach(wallX => {
+                const shopBarrierMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 5, 23), materials.barrier);
+                shopBarrierMesh.position.set(wallX, 3, 18);
+                scene.add(shopBarrierMesh);
                 for (let z = 7; z <= 29; z++) {
                     for (let y = 1; y <= 5; y++) {
-                        addBlock(wallX, y, z, 'barrier', false, { isBarrier: true });
+                        blocks.set(`${wallX},${y},${z}`, { type: 'barrier', mesh: shopBarrierMesh, isBarrier: true });
                     }
                 }
             });
@@ -990,23 +1067,104 @@
         }
 
         let centerBarrierBuilt = false;
-        function buildCenterLobbyBarrier() {
-            if (centerBarrierBuilt) return;
-            centerBarrierBuilt = true;
-            // 4팀 광장 진영(x = -12, -4, 4, 12) 사이를 나누는 3개의 투명벽(x = -8, 0, 8) 설치
-            [-8, 0, 8].forEach(wallX => {
-                for (let z = -6; z <= 6; z++) {
-                    for (let y = 1; y <= 5; y++) {
-                        addBlock(wallX, y, z, 'barrier', false, { isBarrier: true });
+        const centerBarrierKeys = [];
+        const centerBarrierGroupMeshes = [];
+
+        function ensureDispenserExists() {
+            // 발사기 받침돌, 발사기 본체, 돌 버튼이 항상 존재하도록 보장
+            const parts = [
+                { x: 0, y: 1, z: -2, type: 'stone', opts: {} },
+                { x: 0, y: 2, z: -2, type: 'dispenser', opts: { isDispenser: true } },
+                { x: 0, y: 1, z: -1, type: 'button', opts: { isButton: true } }
+            ];
+            parts.forEach(p => {
+                const key = `${p.x},${p.y},${p.z}`;
+                const existing = blocks.get(key);
+                if (!existing || existing.type !== p.type) {
+                    if (existing) {
+                        scene.remove(existing.mesh);
+                        blocks.delete(key);
                     }
+                    addBlock(p.x, p.y, p.z, p.type, false, p.opts);
+                } else {
+                    existing.mesh.visible = true;
                 }
             });
         }
 
+        let buttonPressTimer = null;
+        function pressDispenserButtonVisual() {
+            const btnData = blocks.get('0,1,-1');
+            if (!btnData || !btnData.mesh) return;
+            // 버튼이 발사기 벽면 안쪽(-Z 방향)으로 쏙 들어감
+            btnData.mesh.position.z = -1.48;
+            if (buttonPressTimer) clearTimeout(buttonPressTimer);
+            buttonPressTimer = setTimeout(() => {
+                if (btnData && btnData.mesh) {
+                    btnData.mesh.position.z = -1.42;
+                }
+            }, 500);
+        }
+
+        function buildCenterLobbyBarrier() {
+            if (centerBarrierBuilt) return;
+            centerBarrierBuilt = true;
+            // 팀 배정 후 4팀의 중앙 광장 구역을 서로 가로지르지 못하도록 분리하는 투명벽 (x = -8, 0, 8)
+            [-8, 0, 8].forEach(wallX => {
+                const lobbyBarrierMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 5, 13), materials.barrier);
+                lobbyBarrierMesh.position.set(wallX, 3, 0);
+                scene.add(lobbyBarrierMesh);
+                centerBarrierGroupMeshes.push(lobbyBarrierMesh);
+
+                for (let z = -6; z <= 6; z++) {
+                    for (let y = 1; y <= 5; y++) {
+                        // 발사기(0,1,-2 / 0,2,-2) 및 버튼(0,1,-1) 위치는 가리지 않도록 제외
+                        if (wallX === 0 && (z === -2 || z === -1) && y <= 2) continue;
+                        const key = `${wallX},${y},${z}`;
+                        if (!blocks.has(key)) {
+                            blocks.set(key, { type: 'barrier', mesh: lobbyBarrierMesh, isBarrier: true });
+                            centerBarrierKeys.push(key);
+                        }
+                    }
+                }
+            });
+            ensureDispenserExists();
+        }
+
+        function removeCenterLobbyBarrier() {
+            while (centerBarrierGroupMeshes.length > 0) {
+                const m = centerBarrierGroupMeshes.pop();
+                scene.remove(m);
+            }
+            while (centerBarrierKeys.length > 0) {
+                const key = centerBarrierKeys.pop();
+                blocks.delete(key);
+            }
+            centerBarrierBuilt = false;
+            ensureDispenserExists();
+        }
+
         // --- 5-1. 멀티플레이어용 마인크래프트 '스티브(Steve)' 3D 스킨 아바타 생성 ---
+        const PLAYER_NICKNAMES = ['P1n1', 'P2n1', 'P3n1', 'P4n1', 'P5n1', 'P6n1', 'P7n1', 'P8n1', 'P9n1', 'P10,n1'];
+
         function createSteveHeadMaterials() {
             const hairMat = new THREE.MeshLambertMaterial({ color: 0x3b2314 });
             const skinMat = new THREE.MeshLambertMaterial({ color: 0xc6865c });
+
+            // 옆머리(구레나룻) 텍스처
+            const sideCanvas = document.createElement('canvas');
+            sideCanvas.width = 16;
+            sideCanvas.height = 16;
+            const sCtx = sideCanvas.getContext('2d');
+            sCtx.fillStyle = '#c6865c';
+            sCtx.fillRect(0, 0, 16, 16);
+            sCtx.fillStyle = '#3b2314';
+            sCtx.fillRect(0, 0, 16, 4);
+            sCtx.fillRect(4, 4, 8, 2);
+            const sideTex = new THREE.CanvasTexture(sideCanvas);
+            sideTex.magFilter = THREE.NearestFilter;
+            sideTex.minFilter = THREE.NearestFilter;
+            const sideMat = new THREE.MeshLambertMaterial({ map: sideTex });
 
             // 스티브 얼굴 앞면 캔버스 텍스처
             const faceCanvas = document.createElement('canvas');
@@ -1045,8 +1203,8 @@
             faceTex.minFilter = THREE.NearestFilter;
             const faceMat = new THREE.MeshLambertMaterial({ map: faceTex });
 
-            // [+X(오른쪽), -X(왼쪽), +Y(위), -Y(아래), +Z(뒷머리), -Z(얼굴 앞면)]
-            return [skinMat, skinMat, hairMat, skinMat, hairMat, faceMat];
+            // [+X(오른쪽 옆면), -X(왼쪽 옆면), +Y(위 정수리), -Y(아래 턱), +Z(뒷머리), -Z(얼굴 앞면)]
+            return [sideMat, sideMat, hairMat, skinMat, hairMat, faceMat];
         }
 
         function createSteveNameTag(labelText, teamColorHex) {
@@ -1116,7 +1274,8 @@
             const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.46, 0.22), armSkinMat);
             rightArm.position.set(0, -0.45, 0);
             rightArm.userData = { isRemotePlayer: true, uid };
-            rightArmPivot.add(rightSleeve, rightArm);
+            const rightHandItemHolder = new THREE.Group();
+            rightArmPivot.add(rightSleeve, rightArm, rightHandItemHolder);
             root.add(rightArmPivot);
 
             // 왼다리 & 오른다리 (스티브 남색 바지 + 신발)
@@ -1152,20 +1311,25 @@
                 yellow: '노랑',
                 red: '빨강'
             };
-            const tLabel = initialData.team ? `[${teamNameMap[initialData.team]}] 스티브` : `[미배정] 스티브`;
+            const nick = initialData.nickname || 'P1n1';
+            const tLabel = initialData.team ? `[${teamNameMap[initialData.team]}] ${nick}` : `${nick}`;
             const nameSprite = createSteveNameTag(tLabel, teamColorMap[initialData.team] || '#e5e7eb');
             root.add(nameSprite);
 
             const hitMeshes = [headMesh, torsoMesh, leftArm, rightArm, leftLeg, rightLeg];
-            hitMeshes.forEach(m => remotePlayerHitMeshes.push(m));
+            if (!initialData.isLocal) {
+                hitMeshes.forEach(m => remotePlayerHitMeshes.push(m));
+            }
 
             scene.add(root);
-            return {
+            const avatarObj = {
                 uid,
+                nickname: nick,
                 root,
                 headPivot,
                 leftArmPivot,
                 rightArmPivot,
+                rightHandItemHolder,
                 leftLegPivot,
                 rightLegPivot,
                 nameSprite,
@@ -1175,11 +1339,30 @@
                 targetYaw: initialData.yaw || 0,
                 targetPitch: initialData.pitch || 0,
                 team: initialData.team || null,
+                heldItemKey: '',
                 isBlocking: Boolean(initialData.isBlocking),
                 isCreativeDev: Boolean(initialData.isCreativeDev),
                 walkPhase: 0,
                 lastUpdated: Date.now()
             };
+
+            if (initialData.heldItem) {
+                updateAvatarHeldItem(avatarObj, initialData.heldItem);
+            }
+            return avatarObj;
+        }
+
+        function updateAvatarHeldItem(avatar, heldItemSpec) {
+            const newKey = heldItemSpec ? `${heldItemSpec.type}:${heldItemSpec.tier || ''}` : '';
+            if (avatar.heldItemKey === newKey) return;
+            avatar.heldItemKey = newKey;
+
+            while (avatar.rightHandItemHolder.children.length > 0) {
+                avatar.rightHandItemHolder.remove(avatar.rightHandItemHolder.children[0]);
+            }
+            if (heldItemSpec && heldItemSpec.type) {
+                avatar.rightHandItemHolder.add(buildHeldItemMesh(heldItemSpec, true));
+            }
         }
 
         function removeRemotePlayerAvatar(uid) {
@@ -1195,6 +1378,12 @@
 
         buildWorld();
 
+        // 내 자신의 2·3·4인칭 화면용 스티브 3D 아바타 생성 (1인칭일 때는 숨김)
+        const localSteveAvatar = createStevePlayerAvatar('local-self', {
+            x: 0, y: 1.5, z: 3, nickname: 'P1n1', isLocal: true
+        });
+        localSteveAvatar.root.visible = false;
+
         // --- 6. 플레이어 상태, 인벤토리, 상점 및 HUD 관리 ---
         // 최대 10명 참가 기준 무작위 팀 추첨 풀 (4팀 균등 배분: 빨강, 노랑, 초록, 파랑)
         const MAX_PLAYERS = 10;
@@ -1205,6 +1394,9 @@
         }
 
         const player = {
+            nickname: 'P1n1',
+            cameraMode: 1, // 1: 1인칭, 2: 2인칭(정면 공전), 3: 3인칭(후면 공전)
+            cameraDistance: 3.6, // 플레이어가 마우스 휠로 자유롭게 조절 가능한 카메라 거리
             pos: new THREE.Vector3(0, 1.5, 3),
             vel: new THREE.Vector3(0, 0, 0),
             yaw: 0,
@@ -1212,6 +1404,8 @@
             height: 1.75,
             radius: 0.32,
             onGround: false,
+            coyoteTimer: 0,      // 모서리 벗어난 직후 점프 허용 시간(코요테 타임)
+            jumpBufferTimer: 0,  // 착지 직전 점프 선입력 & 연속 탭 버퍼
             hp: 20,
             baseMaxHp: 20,
             bonusMaxHp: 0,
@@ -1231,6 +1425,105 @@
             team: null,
             isCreativeDev: false
         };
+
+        function setLocalNickname(newNick) {
+            if (!newNick || player.nickname === newNick) return;
+            player.nickname = newNick;
+            const nickEl = document.getElementById('nickname-indicator');
+            if (nickEl) {
+                nickEl.textContent = `🪪 내 닉네임: ${newNick}`;
+            }
+            refreshAvatarNameTag(localSteveAvatar, player.team, newNick);
+        }
+
+        function refreshAvatarNameTag(avatar, team, nickname) {
+            if (!avatar) return;
+            avatar.root.remove(avatar.nameSprite);
+            const teamColorMap = { blue: '#60a5fa', green: '#4ade80', yellow: '#fde047', red: '#f87171' };
+            const teamNameMap = { blue: '파랑', green: '초록', yellow: '노랑', red: '빨강' };
+            const label = team ? `[${teamNameMap[team]}] ${nickname}` : `${nickname}`;
+            avatar.nameSprite = createSteveNameTag(label, teamColorMap[team] || '#e5e7eb');
+            avatar.root.add(avatar.nameSprite);
+        }
+
+        function cycleCameraPerspective() {
+            player.cameraMode = (player.cameraMode % 3) + 1;
+            const modeLabels = {
+                1: '1인칭 (기본 눈 시점)',
+                2: '2인칭 (정면 스티브 시점)',
+                3: '3인칭 (후면 스티브 시점)'
+            };
+            const camEl = document.getElementById('camera-view-indicator');
+            if (camEl) {
+                camEl.textContent = `🎥 카메라 시점: ${player.cameraMode}인칭 [F4 전환]`;
+            }
+            handGroup.visible = (player.cameraMode === 1 && !player.isCreativeDev);
+            localSteveAvatar.root.visible = (player.cameraMode !== 1 && !player.isCreativeDev);
+            playSound('button');
+            addChatMessage(`[시점 변경] 🎥 ${modeLabels[player.cameraMode]}으로 전환되었습니다!`, "text-sky-300 font-bold");
+        }
+
+        function resetGameSession() {
+            // 1) 진행 중이던 라운드 타이머 초기화
+            roundState.active = false;
+            roundState.phase = 'idle';
+            roundState.remaining = 0;
+            roundState.duration = 0;
+            document.getElementById('round-timer-box').classList.add('hidden');
+
+            // 2) 인벤토리 및 장착 갑옷 초기화
+            for (let i = 0; i < inventory.length; i++) {
+                inventory[i] = null;
+            }
+            player.selectedSlot = 0;
+            player.equippedArmor = { helmet: null, chestplate: null, leggings: null, boots: null };
+            isBlockingWithShield = false;
+            document.getElementById('shield-guard-overlay').classList.add('hidden');
+
+            // 3) 체력·점프맵 점수·난이도·팀 배정·개발자 모드 초기화
+            player.baseMaxHp = 20;
+            player.bonusMaxHp = 0;
+            player.hp = 20;
+            player.parkourWins = 0;
+            player.inParkourZone = false;
+            player.team = null;
+            if (player.isCreativeDev) {
+                setCreativeDevMode(false);
+            }
+
+            // 4) 발사기 본체·버튼 복원 보장 및 팀 추첨 풀·투명벽 초기화
+            dispenserPool.length = 0;
+            dispenserPool.push('red', 'red', 'red', 'yellow', 'yellow', 'yellow', 'green', 'green', 'blue', 'blue');
+            for (let i = dispenserPool.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [dispenserPool[i], dispenserPool[j]] = [dispenserPool[j], dispenserPool[i]];
+            }
+            removeCenterLobbyBarrier();
+            ensureDispenserExists();
+            if (player.selectedDifficulty !== 'normal') {
+                player.selectedDifficulty = 'normal';
+                buildCoursesForDifficulty('normal');
+            }
+
+            // 5) HUD 및 스폰 위치 초기화
+            document.getElementById('parkour-score').textContent = '0';
+            const diffEl = document.getElementById('difficulty-indicator');
+            diffEl.className = 'text-green-300 font-bold';
+            diffEl.textContent = '선택 난이도: 보통 (5% 황금물병)';
+            document.getElementById('team-indicator').innerHTML = '소속 팀: <span class="font-bold text-white">미배정 (발사기 버튼 클릭)</span>';
+            refreshAvatarNameTag(localSteveAvatar, null, player.nickname);
+
+            player.pos.set(0, 1.5, 3);
+            player.vel.set(0, 0, 0);
+            player.yaw = 0;
+            player.pitch = 0;
+
+            renderInventory();
+            updateHealthUI();
+            pushLocalPlayerState(true);
+            playSound('levelup');
+            addChatMessage("[게임 재설정] 🔄 U키를 눌러 모든 상태(체력·인벤토리·팀·점수·타이머·위치)를 초기화했습니다!", "text-amber-300 font-bold");
+        }
 
         const inventory = new Array(9).fill(null);
 
@@ -1292,71 +1585,11 @@
                 heldItemGroup.remove(heldItemGroup.children[0]);
             }
             const item = inventory[player.selectedSlot];
+            const heldSpec = item ? { type: item.type, tier: item.tier || '' } : null;
+            updateAvatarHeldItem(localSteveAvatar, heldSpec);
             if (!item) return;
 
-            const tierColors = {
-                wood: 0xb45309,
-                iron: 0xd1d5db,
-                diamond: 0x22d3ee,
-                netherite: 0x3f3f46
-            };
-
-            if (item.type === 'sword') {
-                const bladeMat = new THREE.MeshLambertMaterial({ color: tierColors[item.tier] || 0xd1d5db });
-                const hiltMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
-                const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.05), hiltMat);
-                const guard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.06), hiltMat);
-                guard.position.set(0, 0.08, 0);
-                const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.44, 0.03), bladeMat);
-                blade.position.set(0, 0.3, 0);
-                heldItemGroup.add(handle, guard, blade);
-            } else if (item.type === 'axe') {
-                const headMat = new THREE.MeshLambertMaterial({ color: tierColors[item.tier] || 0xd1d5db });
-                const shaftMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
-                const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.48, 0.05), shaftMat);
-                shaft.position.set(0, 0.16, 0);
-                const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.05), headMat);
-                head.position.set(-0.08, 0.32, 0);
-                heldItemGroup.add(shaft, head);
-            } else if (item.type === 'golden_apple') {
-                const appleMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
-                const stemMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
-                const leafMat = new THREE.MeshLambertMaterial({ color: 0x22c55e });
-                const body = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), appleMat);
-                body.position.set(0, 0.08, 0);
-                const stem = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.03), stemMat);
-                stem.position.set(0, 0.21, 0);
-                const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.05), leafMat);
-                leaf.position.set(0.04, 0.21, 0);
-                heldItemGroup.add(body, stem, leaf);
-            } else if (item.type === 'shield') {
-                const woodMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
-                const rimMat = new THREE.MeshLambertMaterial({ color: 0x9ca3af });
-                const board = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 0.05), woodMat);
-                const rim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.46, 0.03), rimMat);
-                board.position.set(-0.06, 0.12, -0.05);
-                rim.position.set(-0.06, 0.12, -0.06);
-                heldItemGroup.add(board, rim);
-            } else if (item.type === 'bow') {
-                const bowMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
-                const stringMat = new THREE.MeshBasicMaterial({ color: 0xf3f4f6 });
-                const limb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.48, 0.05), bowMat);
-                const string = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.48, 0.015), stringMat);
-                limb.position.set(0, 0.16, -0.05);
-                string.position.set(0, 0.16, 0.05);
-                heldItemGroup.add(limb, string);
-            } else if (item.type === 'arrow') {
-                heldItemGroup.add(createArrowProjectileMesh());
-            } else if (item.type === 'water_bottle' || item.type === 'golden_bottle') {
-                const liquidColor = item.type === 'golden_bottle' ? 0xfacc15 : 0x38bdf8;
-                const bottleMat = new THREE.MeshLambertMaterial({ color: liquidColor, transparent: true, opacity: 0.85 });
-                const corkMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
-                const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.16), bottleMat);
-                body.position.set(0, 0.08, 0);
-                const cork = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.08), corkMat);
-                cork.position.set(0, 0.21, 0);
-                heldItemGroup.add(body, cork);
-            }
+            heldItemGroup.add(buildHeldItemMesh(heldSpec, false));
         }
 
         function renderInventory() {
@@ -1446,39 +1679,39 @@
                 `장착 갑옷: <span class="font-bold text-cyan-200">${eqNames.length > 0 ? eqNames.join(', ') : '없음'} (방어력 ${armorPts})</span>`;
         }
 
-        // --- 6-1. 주민 상점 거래 UI 및 로직 (물병 1개짜리는 1개 유지, 나머지 물병 개수는 -1씩 할인 적용) ---
+        // --- 6-1. 주민 상점 거래 UI 및 로직 (가격 반전: 네더라이트 물병 1개 ↔ 가죽 황금 물병 2개) ---
         const SHOP_ARMOR_ITEMS = [
-            { id: 'leather_helmet', name: '가죽 모자', slot: 'helmet', defense: 1, costType: 'water_bottle', cost: 1, icon: '🧢' },
-            { id: 'leather_chest', name: '가죽 갑바', slot: 'chestplate', defense: 1, costType: 'water_bottle', cost: 1, icon: '🧥' },
-            { id: 'leather_legs', name: '가죽 바지', slot: 'leggings', defense: 1, costType: 'water_bottle', cost: 1, icon: '👖' },
-            { id: 'leather_boots', name: '가죽 신발', slot: 'boots', defense: 1, costType: 'water_bottle', cost: 1, icon: '👢' },
-            { id: 'iron_helmet', name: '철 모자', slot: 'helmet', defense: 2, costType: 'water_bottle', cost: 1, icon: '⛑️' },
-            { id: 'iron_chest', name: '철 갑바', slot: 'chestplate', defense: 2, costType: 'water_bottle', cost: 1, icon: '🦺' },
-            { id: 'iron_legs', name: '철 바지', slot: 'leggings', defense: 2, costType: 'water_bottle', cost: 1, icon: '👖' },
-            { id: 'iron_boots', name: '철 신발', slot: 'boots', defense: 2, costType: 'water_bottle', cost: 1, icon: '🥾' },
-            { id: 'diamond_helmet', name: '다이아 모자', slot: 'helmet', defense: 3, costType: 'water_bottle', cost: 2, icon: '👑' },
-            { id: 'diamond_chest', name: '다이아 갑바', slot: 'chestplate', defense: 3, costType: 'water_bottle', cost: 2, icon: '👕' },
-            { id: 'diamond_legs', name: '다이아 바지', slot: 'leggings', defense: 3, costType: 'water_bottle', cost: 2, icon: '👖' },
-            { id: 'diamond_boots', name: '다이아 신발', slot: 'boots', defense: 3, costType: 'water_bottle', cost: 2, icon: '👟' },
-            { id: 'netherite_helmet', name: '네더라이트 모자', slot: 'helmet', defense: 4, costType: 'golden_bottle', cost: 2, icon: '🪖' },
-            { id: 'netherite_chest', name: '네더라이트 갑바', slot: 'chestplate', defense: 4, costType: 'golden_bottle', cost: 2, icon: '🥋' },
-            { id: 'netherite_legs', name: '네더라이트 바지', slot: 'leggings', defense: 4, costType: 'golden_bottle', cost: 2, icon: '👖' },
-            { id: 'netherite_boots', name: '네더라이트 신발', slot: 'boots', defense: 4, costType: 'golden_bottle', cost: 2, icon: '🥾' }
+            { id: 'leather_helmet', name: '가죽 모자', slot: 'helmet', defense: 1, costType: 'golden_bottle', cost: 2, icon: '🧢' },
+            { id: 'leather_chest', name: '가죽 갑바', slot: 'chestplate', defense: 1, costType: 'golden_bottle', cost: 2, icon: '🧥' },
+            { id: 'leather_legs', name: '가죽 바지', slot: 'leggings', defense: 1, costType: 'golden_bottle', cost: 2, icon: '👖' },
+            { id: 'leather_boots', name: '가죽 신발', slot: 'boots', defense: 1, costType: 'golden_bottle', cost: 2, icon: '👢' },
+            { id: 'iron_helmet', name: '철 모자', slot: 'helmet', defense: 2, costType: 'water_bottle', cost: 2, icon: '⛑️' },
+            { id: 'iron_chest', name: '철 갑바', slot: 'chestplate', defense: 2, costType: 'water_bottle', cost: 2, icon: '🦺' },
+            { id: 'iron_legs', name: '철 바지', slot: 'leggings', defense: 2, costType: 'water_bottle', cost: 2, icon: '👖' },
+            { id: 'iron_boots', name: '철 신발', slot: 'boots', defense: 2, costType: 'water_bottle', cost: 2, icon: '🥾' },
+            { id: 'diamond_helmet', name: '다이아 모자', slot: 'helmet', defense: 3, costType: 'water_bottle', cost: 1, icon: '👑' },
+            { id: 'diamond_chest', name: '다이아 갑바', slot: 'chestplate', defense: 3, costType: 'water_bottle', cost: 1, icon: '👕' },
+            { id: 'diamond_legs', name: '다이아 바지', slot: 'leggings', defense: 3, costType: 'water_bottle', cost: 1, icon: '👖' },
+            { id: 'diamond_boots', name: '다이아 신발', slot: 'boots', defense: 3, costType: 'water_bottle', cost: 1, icon: '👟' },
+            { id: 'netherite_helmet', name: '네더라이트 모자', slot: 'helmet', defense: 4, costType: 'water_bottle', cost: 1, icon: '🪖' },
+            { id: 'netherite_chest', name: '네더라이트 갑바', slot: 'chestplate', defense: 4, costType: 'water_bottle', cost: 1, icon: '🥋' },
+            { id: 'netherite_legs', name: '네더라이트 바지', slot: 'leggings', defense: 4, costType: 'water_bottle', cost: 1, icon: '👖' },
+            { id: 'netherite_boots', name: '네더라이트 신발', slot: 'boots', defense: 4, costType: 'water_bottle', cost: 1, icon: '🥾' }
         ];
 
         const SHOP_WEAPON_ITEMS = [
-            { id: 'wood_sword', name: '나무 검', type: 'sword', tier: 'wood', damage: 1.0, isAxe: false, costType: 'water_bottle', cost: 1, icon: '🗡️' },
-            { id: 'wood_axe', name: '나무 도끼', type: 'axe', tier: 'wood', damage: 1.0, isAxe: true, costType: 'water_bottle', cost: 1, icon: '🪓' },
-            { id: 'iron_sword', name: '철 검', type: 'sword', tier: 'iron', damage: 1.5, isAxe: false, costType: 'water_bottle', cost: 1, icon: '⚔️' },
-            { id: 'iron_axe', name: '철 도끼', type: 'axe', tier: 'iron', damage: 1.5, isAxe: true, costType: 'water_bottle', cost: 1, icon: '🪓' },
-            { id: 'shield', name: '방패', type: 'shield', damage: 0.5, isAxe: false, costType: 'water_bottle', cost: 1, icon: '🛡️' },
-            { id: 'bow', name: '활', type: 'bow', damage: 1.2, isAxe: false, costType: 'water_bottle', cost: 1, icon: '🏹' },
-            { id: 'arrow', name: '화살 (8발)', type: 'arrow', count: 8, costType: 'water_bottle', cost: 1, icon: '➶' },
-            { id: 'diamond_sword', name: '다이아 검', type: 'sword', tier: 'diamond', damage: 2.5, isAxe: false, costType: 'water_bottle', cost: 2, icon: '💠' },
-            { id: 'diamond_axe', name: '다이아 도끼', type: 'axe', tier: 'diamond', damage: 2.5, isAxe: true, costType: 'water_bottle', cost: 2, icon: '🪓' },
-            { id: 'netherite_sword', name: '네더라이트 검', type: 'sword', tier: 'netherite', damage: 3.5, isAxe: false, costType: 'golden_bottle', cost: 2, icon: '🔱' },
-            { id: 'netherite_axe', name: '네더라이트 도끼', type: 'axe', tier: 'netherite', damage: 3.5, isAxe: true, costType: 'golden_bottle', cost: 2, icon: '🪓' },
-            { id: 'golden_apple', name: '황금사과', type: 'golden_apple', count: 1, costType: 'golden_bottle', cost: 1, icon: '🍎' }
+            { id: 'wood_sword', name: '나무 검', type: 'sword', tier: 'wood', damage: 1.0, isAxe: false, costType: 'golden_bottle', cost: 2, icon: '🗡️' },
+            { id: 'wood_axe', name: '나무 도끼', type: 'axe', tier: 'wood', damage: 1.0, isAxe: true, costType: 'golden_bottle', cost: 2, icon: '🪓' },
+            { id: 'iron_sword', name: '철 검', type: 'sword', tier: 'iron', damage: 1.5, isAxe: false, costType: 'water_bottle', cost: 2, icon: '⚔️' },
+            { id: 'iron_axe', name: '철 도끼', type: 'axe', tier: 'iron', damage: 1.5, isAxe: true, costType: 'water_bottle', cost: 2, icon: '🪓' },
+            { id: 'shield', name: '방패', type: 'shield', damage: 0.5, isAxe: false, costType: 'water_bottle', cost: 2, icon: '🛡️' },
+            { id: 'bow', name: '활', type: 'bow', damage: 1.2, isAxe: false, costType: 'water_bottle', cost: 2, icon: '🏹' },
+            { id: 'arrow', name: '화살 (8발)', type: 'arrow', count: 8, costType: 'water_bottle', cost: 2, icon: '➶' },
+            { id: 'diamond_sword', name: '다이아 검', type: 'sword', tier: 'diamond', damage: 2.5, isAxe: false, costType: 'water_bottle', cost: 1, icon: '💠' },
+            { id: 'diamond_axe', name: '다이아 도끼', type: 'axe', tier: 'diamond', damage: 2.5, isAxe: true, costType: 'water_bottle', cost: 1, icon: '🪓' },
+            { id: 'netherite_sword', name: '네더라이트 검', type: 'sword', tier: 'netherite', damage: 3.5, isAxe: false, costType: 'water_bottle', cost: 1, icon: '🔱' },
+            { id: 'netherite_axe', name: '네더라이트 도끼', type: 'axe', tier: 'netherite', damage: 3.5, isAxe: true, costType: 'water_bottle', cost: 1, icon: '🪓' },
+            { id: 'golden_apple', name: '황금사과', type: 'golden_apple', count: 1, costType: 'water_bottle', cost: 1, icon: '🍎' }
         ];
 
         let isShopOpen = false;
@@ -1720,8 +1953,32 @@
             joinedAt: Date.now(),
             roomCode: '1001',
             topic: '',
-            peersMeta: new Map() // uid -> { joinedAt, lastSeen }
+            peersMeta: new Map() // uid -> { joinedAt, lastSeen, nickname }
         };
+
+        function recalculateJoinOrderNicknames() {
+            // 입장 시각(joinedAt)이 빠른 순서대로 P1n1 ~ P10,n1 닉네임을 자동 부여
+            const allParticipants = [
+                { uid: getMyNetworkId(), joinedAt: relayState.joinedAt, isSelf: true }
+            ];
+            for (const [uid, meta] of relayState.peersMeta.entries()) {
+                allParticipants.push({ uid, joinedAt: meta.joinedAt || Date.now(), isSelf: false });
+            }
+            allParticipants.sort((a, b) => (a.joinedAt - b.joinedAt) || a.uid.localeCompare(b.uid));
+
+            allParticipants.forEach((p, idx) => {
+                const assignedNick = PLAYER_NICKNAMES[idx] || `P${idx + 1}n1`;
+                if (p.isSelf) {
+                    setLocalNickname(assignedNick);
+                } else {
+                    const remote = remotePlayers.get(p.uid);
+                    if (remote && remote.nickname !== assignedNick) {
+                        remote.nickname = assignedNick;
+                        refreshAvatarNameTag(remote, remote.team, assignedNick);
+                    }
+                }
+            });
+        }
 
         function updateOnlineCountUI() {
             const count = 1 + remotePlayers.size;
@@ -1749,8 +2006,9 @@
                 if (1 + remotePlayers.size >= MAX_PLAYERS) return;
                 remote = createStevePlayerAvatar(uid, pData);
                 remotePlayers.set(uid, remote);
+                recalculateJoinOrderNicknames();
                 updateOnlineCountUI();
-                addChatMessage(`[접속] 새로운 플레이어(스티브 스킨)가 입장했습니다! (${1 + remotePlayers.size}/${MAX_PLAYERS}명)`, "text-green-300");
+                addChatMessage(`[접속] ${remote.nickname}(스티브)님이 입장했습니다! (${1 + remotePlayers.size}/${MAX_PLAYERS}명)`, "text-green-300");
             }
 
             remote.targetPos.set(pData.x || 0, pData.y || 1.5, pData.z || 3);
@@ -1760,14 +2018,12 @@
             remote.isCreativeDev = Boolean(pData.isCreativeDev);
             remote.lastUpdated = nowMs;
 
+            // 상대방이 손에 들고 있는 무기·아이템 실시간 반영
+            updateAvatarHeldItem(remote, pData.heldItem || null);
+
             if (remote.team !== (pData.team || null)) {
                 remote.team = pData.team || null;
-                remote.root.remove(remote.nameSprite);
-                const teamColorMap = { blue: '#60a5fa', green: '#4ade80', yellow: '#fde047', red: '#f87171' };
-                const teamNameMap = { blue: '파랑', green: '초록', yellow: '노랑', red: '빨강' };
-                const label = remote.team ? `[${teamNameMap[remote.team]}] 스티브` : `[미배정] 스티브`;
-                remote.nameSprite = createSteveNameTag(label, teamColorMap[remote.team] || '#e5e7eb');
-                remote.root.add(remote.nameSprite);
+                refreshAvatarNameTag(remote, remote.team, remote.nickname);
             }
         }
 
@@ -1876,11 +2132,13 @@
                             lastSeen: Date.now()
                         });
                         recalculateRelayHostRole();
+                        recalculateJoinOrderNicknames();
                         upsertRemotePlayerFromState(senderUid, msg.state);
                     } else if (msg.type === 'leave' && msg.senderId) {
                         relayState.peersMeta.delete(msg.senderId);
                         removeRemotePlayerAvatar(msg.senderId);
                         recalculateRelayHostRole();
+                        recalculateJoinOrderNicknames();
                         updateOnlineCountUI();
                     } else if (msg.type === 'damage' && msg.targetUid === relayState.myId) {
                         applyIncomingDamage(msg.damage, Boolean(msg.isAxe));
@@ -1942,13 +2200,17 @@
         }
 
         function buildLocalPlayerPayload() {
+            const held = inventory[player.selectedSlot];
             return {
                 x: Number(player.pos.x.toFixed(3)),
                 y: Number(player.pos.y.toFixed(3)),
                 z: Number(player.pos.z.toFixed(3)),
                 yaw: Number(player.yaw.toFixed(3)),
                 pitch: Number(player.pitch.toFixed(3)),
+                nickname: player.nickname,
+                joinedAt: relayState.joinedAt,
                 team: player.team,
+                heldItem: held ? { type: held.type, tier: held.tier || '' } : null,
                 isBlocking: isBlockingWithShield,
                 isCreativeDev: player.isCreativeDev,
                 updatedAt: Date.now()
@@ -2056,14 +2318,20 @@
 
                         if (activeUids.size >= MAX_PLAYERS - 1) return;
                         activeUids.add(uid);
+                        relayState.peersMeta.set(uid, {
+                            joinedAt: pData.joinedAt || nowMs,
+                            lastSeen: nowMs
+                        });
                         upsertRemotePlayerFromState(uid, pData);
                     });
 
                     for (const uid of remotePlayers.keys()) {
                         if (!activeUids.has(uid)) {
+                            relayState.peersMeta.delete(uid);
                             removeRemotePlayerAvatar(uid);
                         }
                     }
+                    recalculateJoinOrderNicknames();
                     updateOnlineCountUI();
                 }, (err) => {
                     console.error("플레이어 동기화 오류:", err);
@@ -2184,12 +2452,25 @@
                     remote.leftLegPivot.rotation.x = swing;
                     remote.rightLegPivot.rotation.x = -swing;
                     remote.leftArmPivot.rotation.x = -swing * 0.8;
-                    remote.rightArmPivot.rotation.x = remote.isBlocking ? -1.1 : swing * 0.8;
+                    // 아이템을 들고 있거나 방패 방어 중일 때는 오른팔을 앞으로 들어 무기가 잘 보이게 표현
+                    if (remote.isBlocking) {
+                        remote.rightArmPivot.rotation.x = -1.1;
+                    } else if (remote.heldItemKey) {
+                        remote.rightArmPivot.rotation.x = -0.45 + swing * 0.35;
+                    } else {
+                        remote.rightArmPivot.rotation.x = swing * 0.8;
+                    }
                 } else {
                     remote.leftLegPivot.rotation.x *= 0.8;
                     remote.rightLegPivot.rotation.x *= 0.8;
                     remote.leftArmPivot.rotation.x *= 0.8;
-                    remote.rightArmPivot.rotation.x = remote.isBlocking ? -1.1 : remote.rightArmPivot.rotation.x * 0.8;
+                    if (remote.isBlocking) {
+                        remote.rightArmPivot.rotation.x = -1.1;
+                    } else if (remote.heldItemKey) {
+                        remote.rightArmPivot.rotation.x = -0.45;
+                    } else {
+                        remote.rightArmPivot.rotation.x *= 0.8;
+                    }
                 }
             }
         }
@@ -2200,6 +2481,7 @@
 
             player.team = picked;
             buildCenterLobbyBarrier();
+            refreshAvatarNameTag(localSteveAvatar, player.team, player.nickname);
 
             const teamEl = document.getElementById('team-indicator');
             teamEl.innerHTML = `소속 팀: <span class="font-bold ${tCfg.colorClass}">${tCfg.name}</span>`;
@@ -2304,7 +2586,8 @@
 
         function setCreativeDevMode(enable) {
             player.isCreativeDev = enable;
-            handGroup.visible = !enable;
+            handGroup.visible = (player.cameraMode === 1 && !enable);
+            localSteveAvatar.root.visible = (player.cameraMode !== 1 && !enable);
             const gmEl = document.getElementById('gamemode-indicator');
 
             if (enable) {
@@ -2369,7 +2652,7 @@
                 } else if (rawText === '시작') {
                     startServerMatchCycle();
                 } else {
-                    addChatMessage(`[나] ${rawText}`, "text-white");
+                    addChatMessage(`[${player.nickname}] ${rawText}`, "text-white");
                 }
             } else if (e.code === 'Escape') {
                 e.preventDefault();
@@ -2440,6 +2723,7 @@
                 if (isButton || isDispenser) {
                     handSwingTimer = 0.2;
                     playSound('button');
+                    pressDispenserButtonVisual();
                     triggerTeamDispenser();
                     return;
                 }
@@ -2516,6 +2800,18 @@
                 return;
             }
 
+            if (e.code === 'F4' && isLocked) {
+                e.preventDefault();
+                cycleCameraPerspective();
+                return;
+            }
+
+            if (e.code === 'KeyU' && isLocked) {
+                e.preventDefault();
+                resetGameSession();
+                return;
+            }
+
             if (e.code === 'Escape' && isShopOpen) {
                 closeVillagerShop();
                 return;
@@ -2535,6 +2831,9 @@
             }
 
             if (e.code in keys) {
+                if (e.code === 'Space' && !keys.Space) {
+                    player.jumpBufferTimer = 0.15; // 점프 선입력 및 연속 탭 즉각 반응
+                }
                 keys[e.code] = true;
             }
         });
@@ -2604,7 +2903,12 @@
             player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch));
         });
 
-        // --- 8. 마우스 클릭 상호작용 (좌클릭 / 우클릭) ---
+        // 2·3인칭 시점에서 플레이어가 마우스 휠로 카메라 거리를 자유롭게 조절 가능
+        document.addEventListener('wheel', (e) => {
+            if (!isLocked || player.cameraMode === 1) return;
+            player.cameraDistance = Math.max(2.0, Math.min(8.5, player.cameraDistance + (e.deltaY > 0 ? 0.45 : -0.45)));
+        }, { passive: true });
+
         const raycaster = new THREE.Raycaster();
         raycaster.far = 5.5;
 
@@ -2690,31 +2994,38 @@
                                 boxMinZ = bz - 0.16;
                                 boxMaxZ = bz + 0.16;
                             } else if (blockData.isLadder) {
-                                // 사다리 충돌 판정 (기둥 벽면에 밀착된 얇은 사다리 발판 및 등반 판정)
-                                const side = blockData.hingeSide || 'south';
-                                if (side === 'north') { boxMinZ = bz - 0.5; boxMaxZ = bz - 0.34; }
-                                else if (side === 'south') { boxMinZ = bz + 0.34; boxMaxZ = bz + 0.5; }
-                                else if (side === 'east') { boxMinX = bx + 0.34; boxMaxX = bx + 0.5; }
-                                else if (side === 'west') { boxMinX = bx - 0.5; boxMaxX = bx - 0.34; }
+                                // 사다리는 벽면에 얇게 붙어 통과/등반 가능하도록 판정
+                                boxMinX = bx - 0.1;
+                                boxMaxX = bx + 0.1;
+                                boxMinZ = bz - 0.1;
+                                boxMaxZ = bz + 0.1;
                             } else if (blockData.isTrapdoor) {
                                 if (blockData.isOpen) {
+                                    // 펼쳐진 다락문(바닥 발판) 충돌 박스
                                     boxMinY = by - 0.5;
                                     boxMaxY = by - 0.3;
                                 } else {
-                                    const side = blockData.hingeSide || 'south';
-                                    if (side === 'north') { boxMinZ = bz - 0.5; boxMaxZ = bz - 0.3; }
-                                    else if (side === 'south') { boxMinZ = bz + 0.3; boxMaxZ = bz + 0.5; }
-                                    else if (side === 'east') { boxMinX = bx + 0.3; boxMaxX = bx + 0.5; }
-                                    else if (side === 'west') { boxMinX = bx - 0.5; boxMaxX = bx - 0.3; }
+                                    // 접혀서 세워진 다락문(옆면 판자) 충돌 박스
+                                    const side = blockData.hingeSide;
+                                    if (side === 'north') {
+                                        boxMinZ = bz - 0.5;
+                                        boxMaxZ = bz - 0.3;
+                                    } else if (side === 'south') {
+                                        boxMinZ = bz + 0.3;
+                                        boxMaxZ = bz + 0.5;
+                                    } else if (side === 'east') {
+                                        boxMinX = bx + 0.3;
+                                        boxMaxX = bx + 0.5;
+                                    } else if (side === 'west') {
+                                        boxMinX = bx - 0.5;
+                                        boxMaxX = bx - 0.3;
+                                    }
                                 }
                             }
 
-                            const pMinX = pos.x - player.radius;
-                            const pMaxX = pos.x + player.radius;
-                            const pMinY = pos.y;
-                            const pMaxY = pos.y + player.height;
-                            const pMinZ = pos.z - player.radius;
-                            const pMaxZ = pos.z + player.radius;
+                            const pMinX = pos.x - player.radius, pMaxX = pos.x + player.radius;
+                            const pMinY = pos.y, pMaxY = pos.y + player.height;
+                            const pMinZ = pos.z - player.radius, pMaxZ = pos.z + player.radius;
 
                             if (pMaxX > boxMinX && pMinX < boxMaxX &&
                                 pMaxY > boxMinY && pMinY < boxMaxY &&
@@ -2785,32 +3096,54 @@
                 return;
             }
 
-            player.selectedDifficulty = difficulty;
-            player.inParkourZone = true;
-            buildCoursesForDifficulty(difficulty);
+            if (player.selectedDifficulty !== difficulty || activeCourseMeshes.length === 0) {
+                player.selectedDifficulty = difficulty;
+                buildCoursesForDifficulty(difficulty);
+            }
 
             const diffLabels = {
-                easy: { text: '쉬움 (일반 물병 100%)', color: 'text-green-300' },
-                normal: { text: '보통 (황금 물병 5%)', color: 'text-yellow-300' },
-                hard: { text: '어려움 (황금 물병 100%)', color: 'text-red-400' }
+                easy: { text: '선택 난이도: 쉬움 (기본 물병 100%)', cls: 'text-green-300 font-bold', name: '쉬움' },
+                normal: { text: '선택 난이도: 보통 (5% 황금물병)', cls: 'text-yellow-300 font-bold', name: '보통' },
+                hard: { text: '선택 난이도: 어려움 (100% 황금물병)', cls: 'text-red-400 font-bold', name: '어려움' }
             };
-            const info = diffLabels[difficulty];
+            const info = diffLabels[difficulty] || diffLabels.normal;
             const diffEl = document.getElementById('difficulty-indicator');
-            diffEl.className = `${info.color} font-bold`;
-            diffEl.textContent = `선택 난이도: ${info.text}`;
+            diffEl.className = info.cls;
+            diffEl.textContent = info.text;
 
-            // 메인 공간이 아닌 새로운 전용 점프맵 공간의 3x3 시작 발판 중앙(z = -60)으로 순간이동
+            player.inParkourZone = true;
             const targetX = getActiveCourseLaneX();
             player.pos.set(targetX, 1.5, -60);
             player.vel.set(0, 0, 0);
+            player.yaw = 0;
+            player.pitch = 0;
+
             playSound('levelup');
-            addChatMessage(`[공간 이동] 🚀 '${info.text}' 전용 점프맵 공간(3x3 시작 구역)으로 이동했습니다!`, info.color + " font-bold");
+            addChatMessage(`[점프맵 입장] 🏃 '${info.name}' 난이도 점프맵 공간으로 이동했습니다! (광장 복귀: R키)`, info.cls);
         }
 
-        // --- 10. 메인 게임 루프 ---
+        // --- 10. 메인 게임 루프 (성능 최적화 및 재사용 벡터 풀) ---
         let lastTime = performance.now();
         let stepTimer = 0;
         let walkBobTimer = 0;
+        let lastZoneText = '';
+        let lastCoordText = '';
+        const _forwardVec = new THREE.Vector3();
+        const _rightVec = new THREE.Vector3();
+        const _moveDir = new THREE.Vector3();
+        const _nextPos = new THREE.Vector3();
+        const _checkDropPos = new THREE.Vector3();
+        const _eyePos = new THREE.Vector3();
+        const _targetCenter = new THREE.Vector3();
+        const _camTarget = new THREE.Vector3();
+        const _lookDir = new THREE.Vector3();
+        const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+        const _arrowRay = new THREE.Raycaster();
+        const _stepVec = new THREE.Vector3();
+        const _arrowDir = new THREE.Vector3();
+        const _targetLook = new THREE.Vector3();
+        const zoneEl = document.getElementById('zone-indicator');
+        const coordsEl = document.getElementById('coords-display');
 
         function animate() {
             requestAnimationFrame(animate);
@@ -2823,17 +3156,15 @@
             updateRemotePlayersAnimation(dt);
 
             if (isLocked) {
-                if (player.speedBuffTimer > 0) {
-                    player.speedBuffTimer -= dt;
-                }
-                if (player.jumpBuffTimer > 0) {
-                    player.jumpBuffTimer -= dt;
-                }
-                if (player.ladderJumpCooldown > 0) {
-                    player.ladderJumpCooldown -= dt;
-                }
-                if (player.jumpBuffTimer > 0) {
-                    player.jumpBuffTimer -= dt;
+                if (player.speedBuffTimer > 0) player.speedBuffTimer -= dt;
+                if (player.jumpBuffTimer > 0) player.jumpBuffTimer -= dt;
+                if (player.ladderJumpCooldown > 0) player.ladderJumpCooldown -= dt;
+                if (player.coyoteTimer > 0) player.coyoteTimer -= dt;
+                if (player.jumpBufferTimer > 0) player.jumpBufferTimer -= dt;
+
+                // Space 키를 계속 누르고 있을 때도 착지 즉시 연속 점프(연속 탭) 가능하도록 버퍼 유지
+                if (keys.Space) {
+                    player.jumpBufferTimer = Math.max(player.jumpBufferTimer, 0.08);
                 }
 
                 const forwardPressed = keys.KeyW || keys.ArrowUp;
@@ -2845,46 +3176,58 @@
                 const isSprinting = keys.ControlLeft && !isSneaking && forwardPressed;
                 player.height = isSneaking ? 1.45 : 1.75;
 
-                let speed = player.isCreativeDev ? 10.5 : 5.4;
+                let speed = player.isCreativeDev ? 10.5 : 5.6;
                 if (isSneaking) speed = 2.4;
-                else if (isSprinting) speed = player.isCreativeDev ? 15.5 : 8.2;
+                else if (isSprinting) speed = player.isCreativeDev ? 15.5 : 8.4;
                 if (player.speedBuffTimer > 0) {
                     speed *= (player.jumpBuffTimer > 0 ? 1.55 : 1.3);
                 }
 
-                const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-                const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+                _forwardVec.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+                _rightVec.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
 
-                const moveDir = new THREE.Vector3();
-                if (forwardPressed) moveDir.add(forward);
-                if (backPressed) moveDir.sub(forward);
-                if (rightPressed) moveDir.add(right);
-                if (leftPressed) moveDir.sub(right);
-                if (moveDir.lengthSq() > 0) moveDir.normalize();
+                _moveDir.set(0, 0, 0);
+                if (forwardPressed) _moveDir.add(_forwardVec);
+                if (backPressed) _moveDir.sub(_forwardVec);
+                if (rightPressed) _moveDir.add(_rightVec);
+                if (leftPressed) _moveDir.sub(_rightVec);
+                if (_moveDir.lengthSq() > 0) _moveDir.normalize();
 
-                // X축 이동 및 Shift 낙하 방지
-                const nextX = player.pos.clone();
-                nextX.x += moveDir.x * speed * dt;
-                if (!checkCollision(nextX)) {
+                // X축 이동 및 Shift 낙하 방지 (반 칸 이하 높이 자동 오르기 지원)
+                _nextPos.copy(player.pos);
+                _nextPos.x += _moveDir.x * speed * dt;
+                if (!checkCollision(_nextPos)) {
                     if (isSneaking && player.onGround) {
-                        const checkDrop = nextX.clone();
-                        checkDrop.y -= 0.15;
-                        if (checkCollision(checkDrop)) player.pos.x = nextX.x;
+                        _checkDropPos.copy(_nextPos);
+                        _checkDropPos.y -= 0.15;
+                        if (checkCollision(_checkDropPos)) player.pos.x = _nextPos.x;
                     } else {
-                        player.pos.x = nextX.x;
+                        player.pos.x = _nextPos.x;
+                    }
+                } else if (player.onGround && !isSneaking) {
+                    _nextPos.y += 0.55;
+                    if (!checkCollision(_nextPos)) {
+                        player.pos.x = _nextPos.x;
+                        player.pos.y = _nextPos.y;
                     }
                 }
 
-                // Z축 이동 및 Shift 낙하 방지
-                const nextZ = player.pos.clone();
-                nextZ.z += moveDir.z * speed * dt;
-                if (!checkCollision(nextZ)) {
+                // Z축 이동 및 Shift 낙하 방지 (반 칸 이하 높이 자동 오르기 지원)
+                _nextPos.copy(player.pos);
+                _nextPos.z += _moveDir.z * speed * dt;
+                if (!checkCollision(_nextPos)) {
                     if (isSneaking && player.onGround) {
-                        const checkDrop = nextZ.clone();
-                        checkDrop.y -= 0.15;
-                        if (checkCollision(checkDrop)) player.pos.z = nextZ.z;
+                        _checkDropPos.copy(_nextPos);
+                        _checkDropPos.y -= 0.15;
+                        if (checkCollision(_checkDropPos)) player.pos.z = _nextPos.z;
                     } else {
-                        player.pos.z = nextZ.z;
+                        player.pos.z = _nextPos.z;
+                    }
+                } else if (player.onGround && !isSneaking) {
+                    _nextPos.y += 0.55;
+                    if (!checkCollision(_nextPos)) {
+                        player.pos.z = _nextPos.z;
+                        player.pos.y = _nextPos.y;
                     }
                 }
 
@@ -2895,19 +3238,19 @@
                     if (keys.ShiftLeft) verticalVel -= 8.5;
                     player.vel.y = verticalVel;
 
-                    const nextY = player.pos.clone();
-                    nextY.y += verticalVel * dt;
-                    if (!checkCollision(nextY)) {
-                        player.pos.y = nextY.y;
+                    _nextPos.copy(player.pos);
+                    _nextPos.y += verticalVel * dt;
+                    if (!checkCollision(_nextPos)) {
+                        player.pos.y = _nextPos.y;
                     }
                     player.onGround = false;
                 } else {
-                    // 사다리 접촉 여부 확인 (사다리 회전 구간에서 Space 키로 등반 가능)
+                    // 사다리 접촉 여부 확인 (사다리 회전 구간에서 W 키 등반 / Space 도약)
                     const pBx = Math.floor(player.pos.x + 0.5);
                     const pBy = Math.floor(player.pos.y + 0.5);
                     const pBz = Math.floor(player.pos.z + 0.5);
                     let isOnLadder = false;
-                    for (let dx = -1; dx <= 1; dx++) {
+                    for (let dx = -1; dx <= 1 && !isOnLadder; dx++) {
                         for (let dz = -1; dz <= 1; dz++) {
                             const b = blocks.get(`${pBx + dx},${pBy},${pBz + dz}`) || blocks.get(`${pBx + dx},${pBy + 1},${pBz + dz}`);
                             if (b && b.isLadder) {
@@ -2920,59 +3263,66 @@
                         }
                     }
 
-                    const jumpForce = player.jumpBuffTimer > 0 ? 10.5 : 8.5;
+                    // 중력 0.5배수(12.0)에 맞춘 경쾌한 마인크래프트 표준 점프 높이(약 1.25칸)
+                    const GRAVITY = 12.0;
+                    const jumpForce = player.jumpBuffTimer > 0 ? 7.2 : 5.75;
+
                     if (isOnLadder && player.ladderJumpCooldown <= 0) {
                         if (keys.Space) {
-                            // 사다리에서 Space 키를 누르면 연속 점프 벽타기를 막기 위해 쿨타임을 부여하고 전방 도약 점프
-                            player.vel.y = jumpForce * 0.78;
+                            player.vel.y = jumpForce * 0.85;
                             player.ladderJumpCooldown = 0.55;
                             player.onGround = false;
+                            player.coyoteTimer = 0;
+                            player.jumpBufferTimer = 0;
 
-                            const jumpPush = forward.clone().multiplyScalar(0.35);
-                            const testPush = player.pos.clone().add(jumpPush);
-                            if (!checkCollision(testPush)) {
-                                player.pos.copy(testPush);
+                            _nextPos.copy(player.pos).addScaledVector(_forwardVec, 0.35);
+                            if (!checkCollision(_nextPos)) {
+                                player.pos.copy(_nextPos);
                             }
                             playSound('step');
                         } else if (keys.KeyW || keys.ArrowUp) {
-                            // W 키(전진 키)를 누르면 사다리를 타고 위로 올라감
                             player.vel.y = 5.4;
                             player.onGround = true;
                         } else if (keys.ShiftLeft) {
-                            // Shift 키를 누르면 사다리에서 멈춤
                             player.vel.y = 0;
                             player.onGround = true;
                         } else {
-                            // 아무 키도 누르지 않으면 천천히 아래로 미끄러짐
                             player.vel.y = -2.2;
                             player.onGround = true;
                         }
-                    } else if (keys.Space && player.onGround && !isOnLadder) {
+                    } else if (player.jumpBufferTimer > 0 && (player.onGround || player.coyoteTimer > 0) && !isOnLadder) {
+                        // 모서리 직후(coyoteTimer) 및 연속 탭/선입력(jumpBufferTimer) 즉시 점프 발동!
                         player.vel.y = jumpForce;
                         player.onGround = false;
+                        player.coyoteTimer = 0;
+                        player.jumpBufferTimer = 0;
                         playSound('step');
                     }
 
                     if (!isOnLadder || player.ladderJumpCooldown > 0) {
-                        player.vel.y -= 24.0 * dt;
+                        // 하강 시에는 살짝 더 빠르게 떨어져 느린 낙하(붕 뜨는 느낌)를 완전히 제거
+                        const fallMultiplier = player.vel.y < 0 ? 1.35 : 1.0;
+                        player.vel.y -= GRAVITY * fallMultiplier * dt;
                     }
-                    const nextY = player.pos.clone();
-                    nextY.y += player.vel.y * dt;
+                    _nextPos.copy(player.pos);
+                    _nextPos.y += player.vel.y * dt;
 
-                    if (!checkCollision(nextY)) {
-                        player.pos.y = nextY.y;
+                    if (!checkCollision(_nextPos)) {
+                        player.pos.y = _nextPos.y;
                         player.onGround = false;
                     } else {
                         if (player.vel.y < 0) {
                             player.onGround = true;
+                            player.coyoteTimer = 0.16; // 모서리를 막 벗어난 뒤 0.16초간 모서리 점프 허용
                             // 발 아래 슬라임 블록 착지 시 트램펄린 슈퍼 점프 발동!
                             const footBx = Math.floor(player.pos.x + 0.5);
                             const footBy = Math.floor(player.pos.y - 0.1 + 0.5);
                             const footBz = Math.floor(player.pos.z + 0.5);
                             const standBlock = blocks.get(`${footBx},${footBy},${footBz}`);
                             if (standBlock && standBlock.type === 'slime') {
-                                player.vel.y = 17.5;
+                                player.vel.y = 12.2;
                                 player.onGround = false;
+                                player.coyoteTimer = 0;
                                 playSound('levelup');
                                 addChatMessage("[슬라임 트램펄린] 🟩 강력한 탄성 점프로 높이 솟구쳤습니다!", "text-lime-300");
                             } else {
@@ -2985,7 +3335,7 @@
                 }
 
                 // 1인칭 오른손 걷기 흔들림 및 휘두르기 애니메이션
-                const isMoving = moveDir.lengthSq() > 0;
+                const isMoving = _moveDir.lengthSq() > 0;
                 if (isMoving && (player.onGround || player.isCreativeDev)) {
                     walkBobTimer += dt * (isSprinting ? 14 : 9);
                     stepTimer += dt * (isSprinting ? 1.5 : 1);
@@ -3000,8 +3350,8 @@
                 if (handSwingTimer > 0) {
                     handSwingTimer -= dt;
                     const swing = Math.sin((1 - handSwingTimer / 0.22) * Math.PI);
-                    handGroup.position.set(0.42 - swing * 0.14, -0.36 + swing * 0.12, -0.58 - swing * 0.18);
-                    handGroup.rotation.set(0.25 - swing * 0.85, -0.35 - swing * 0.25, 0.15);
+                    handGroup.position.set(0.42 - swing * 0.16, -0.36 - swing * 0.10, -0.58 - swing * 0.24);
+                    handGroup.rotation.set(0.25 - swing * 1.15, -0.35 + swing * 0.25, 0.15 - swing * 0.25);
                 } else if (isBlockingWithShield) {
                     handGroup.position.set(0.18, -0.24, -0.46);
                     handGroup.rotation.set(0.1, -0.05, 0.05);
@@ -3012,115 +3362,160 @@
                     handGroup.rotation.set(0.25, -0.35, 0.15);
                 }
 
-                // 발사된 화살 비행 업데이트 및 맞은 자리(블록/스티브 플레이어/주민)에 화살 꽂기
-                const arrowRay = new THREE.Raycaster();
-                const hitTargets = [...blockMeshes, ...villagerMeshes, ...remotePlayerHitMeshes];
-
-                for (let i = activeArrows.length - 1; i >= 0; i--) {
-                    const arrow = activeArrows[i];
-                    arrow.life -= dt;
-                    if (arrow.life <= 0) {
-                        scene.remove(arrow.mesh);
-                        activeArrows.splice(i, 1);
-                        continue;
-                    }
-
-                    // 중력 적용 및 비행 방향에 맞춰 화살 각도 기울기
-                    arrow.vel.y -= 9.8 * dt;
-                    const stepVec = arrow.vel.clone().multiplyScalar(dt);
-                    const stepDist = stepVec.length();
-
-                    if (stepDist > 0.0001) {
-                        const dir = stepVec.clone().normalize();
-                        const targetLook = arrow.mesh.position.clone().sub(dir);
-                        arrow.mesh.lookAt(targetLook);
-
-                        arrowRay.set(arrow.mesh.position, dir);
-                        arrowRay.far = stepDist + 0.15;
-                        const hits = arrowRay.intersectObjects(hitTargets);
-
-                        if (hits.length > 0) {
-                            const hit = hits[0];
-                            // 맞은 정확한 좌표에 화살을 고정시켜 그대로 달려있게 처리
-                            arrow.mesh.position.copy(hit.point).addScaledVector(dir, -0.18);
-                            playSound('step');
-
-                            // 맞은 대상에 화살을 자식으로 부착하여 플레이어/대상이 움직여도 함께 달려있게 함
-                            hit.object.attach(arrow.mesh);
-                            stuckArrows.push({ mesh: arrow.mesh, life: 45.0 });
-
-                            if (hit.object.userData && hit.object.userData.isRemotePlayer) {
-                                const targetUid = hit.object.userData.uid;
-                                const targetRemote = remotePlayers.get(targetUid);
-                                if (targetRemote && player.team && targetRemote.team === player.team) {
-                                    addChatMessage("[팀 보호] 같은 팀 플레이어에게 화살이 꽂혔지만 팀 피해는 적용되지 않습니다.", "text-cyan-300");
-                                } else if (targetUid) {
-                                    sendDamageToRemotePlayer(targetUid, arrow.damage, false);
-                                    addChatMessage(`[활 명중!] 스티브 플레이어에게 화살이 꽂혔습니다! (피해량: ${arrow.damage})`, "text-red-300 font-bold");
-                                }
-                            } else if (hit.object.userData && hit.object.userData.isVillager) {
-                                addChatMessage(`[활 명중] ${hit.object.userData.name}에게 화살이 꽂혔습니다! (피해량: ${arrow.damage})`, "text-yellow-300");
-                            }
-
+                // 발사된 화살 비행 업데이트 (화살이 있을 때만 충돌 검사 실행해 성능 최적화)
+                if (activeArrows.length > 0) {
+                    for (let i = activeArrows.length - 1; i >= 0; i--) {
+                        const arrow = activeArrows[i];
+                        arrow.life -= dt;
+                        if (arrow.life <= 0) {
+                            scene.remove(arrow.mesh);
                             activeArrows.splice(i, 1);
                             continue;
                         }
-                    }
 
-                    arrow.mesh.position.add(stepVec);
-                }
+                        arrow.vel.y -= 9.8 * dt;
+                        _stepVec.copy(arrow.vel).multiplyScalar(dt);
+                        const stepDist = _stepVec.length();
 
-                // 꽂혀 있는 화살 수명 관리 (최대 45초 유지 후 정리)
-                for (let i = stuckArrows.length - 1; i >= 0; i--) {
-                    stuckArrows[i].life -= dt;
-                    if (stuckArrows[i].life <= 0) {
-                        if (stuckArrows[i].mesh.parent) {
-                            stuckArrows[i].mesh.parent.remove(stuckArrows[i].mesh);
+                        if (stepDist > 0.0001) {
+                            _arrowDir.copy(_stepVec).normalize();
+                            _targetLook.copy(arrow.mesh.position).sub(_arrowDir);
+                            arrow.mesh.lookAt(_targetLook);
+
+                            _arrowRay.set(arrow.mesh.position, _arrowDir);
+                            _arrowRay.far = stepDist + 0.15;
+                            let hits = _arrowRay.intersectObjects(blockMeshes);
+                            if (hits.length === 0 && remotePlayerHitMeshes.length > 0) {
+                                hits = _arrowRay.intersectObjects(remotePlayerHitMeshes);
+                            }
+
+                            if (hits.length > 0) {
+                                const hitObj = hits[0].object;
+                                arrow.mesh.position.copy(hits[0].point);
+
+                                if (hitObj.userData && hitObj.userData.isRemotePlayer) {
+                                    const targetUid = hitObj.userData.uid;
+                                    const targetRemote = remotePlayers.get(targetUid);
+                                    if (targetRemote && player.team && targetRemote.team === player.team) {
+                                        addChatMessage("[팀 보호] 같은 팀 플레이어는 화살로 공격할 수 없습니다!", "text-cyan-300");
+                                    } else if (targetUid) {
+                                        sendDamageToRemotePlayer(targetUid, arrow.damage, false);
+                                        addChatMessage(`[원거리 명중!] 🏹 화살로 상대를 명중시켰습니다! (공격력 ${arrow.damage})`, "text-red-300 font-bold");
+                                    }
+                                    targetRemote?.root.attach(arrow.mesh);
+                                } else {
+                                    stuckArrows.push(arrow.mesh);
+                                    if (stuckArrows.length > 40) {
+                                        const oldest = stuckArrows.shift();
+                                        scene.remove(oldest);
+                                    }
+                                }
+                                activeArrows.splice(i, 1);
+                                continue;
+                            }
                         }
-                        stuckArrows.splice(i, 1);
+                        arrow.mesh.position.add(_stepVec);
                     }
                 }
 
-                // HUD 업데이트
-                document.getElementById('coords-display').textContent =
-                    `XYZ: ${Math.round(player.pos.x)} / ${Math.round(player.pos.y)} / ${Math.round(player.pos.z)}`;
+                // 카메라 위치 및 시점 동기화 (1인칭 / 2인칭 정면 / 3인칭 후면)
+                _eyePos.set(player.pos.x, player.pos.y + player.height - 0.15, player.pos.z);
 
-                // 조준 중인 블록 1칸 크기 하이라이트 표시
-                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-                const aimHits = raycaster.intersectObjects(blockMeshes);
-                if (aimHits.length > 0) {
-                    const targetBlock = aimHits[0].object;
-                    blockHighlight.position.copy(targetBlock.position);
-                    blockHighlight.rotation.copy(targetBlock.rotation);
-                    blockHighlight.scale.copy(targetBlock.scale);
-                    blockHighlight.visible = true;
-                } else {
-                    blockHighlight.visible = false;
+                const showLocalSteve = (player.cameraMode !== 1 && !player.isCreativeDev);
+                localSteveAvatar.root.visible = showLocalSteve;
+                if (showLocalSteve) {
+                    localSteveAvatar.root.position.copy(player.pos);
+                    localSteveAvatar.root.rotation.y = player.yaw;
+                    localSteveAvatar.headPivot.rotation.x = player.pitch;
+
+                    const swingAngle = handSwingTimer > 0 ? Math.sin((1 - handSwingTimer / 0.22) * Math.PI) * 1.35 : 0;
+
+                    if (isMoving && (player.onGround || player.isCreativeDev)) {
+                        const swing = Math.sin(walkBobTimer) * 0.65;
+                        localSteveAvatar.leftLegPivot.rotation.x = swing;
+                        localSteveAvatar.rightLegPivot.rotation.x = -swing;
+                        localSteveAvatar.leftArmPivot.rotation.x = -swing * 0.8;
+                        if (isBlockingWithShield) {
+                            localSteveAvatar.rightArmPivot.rotation.x = 1.1;
+                        } else if (handSwingTimer > 0) {
+                            localSteveAvatar.rightArmPivot.rotation.x = 0.35 + swingAngle;
+                        } else if (localSteveAvatar.heldItemKey) {
+                            localSteveAvatar.rightArmPivot.rotation.x = 0.45 + swing * 0.35;
+                        } else {
+                            localSteveAvatar.rightArmPivot.rotation.x = swing * 0.8;
+                        }
+                    } else {
+                        localSteveAvatar.leftLegPivot.rotation.x *= 0.8;
+                        localSteveAvatar.rightLegPivot.rotation.x *= 0.8;
+                        localSteveAvatar.leftArmPivot.rotation.x *= 0.8;
+                        if (isBlockingWithShield) {
+                            localSteveAvatar.rightArmPivot.rotation.x = 1.1;
+                        } else if (handSwingTimer > 0) {
+                            localSteveAvatar.rightArmPivot.rotation.x = 0.35 + swingAngle;
+                        } else if (localSteveAvatar.heldItemKey) {
+                            localSteveAvatar.rightArmPivot.rotation.x = 0.45;
+                        } else {
+                            localSteveAvatar.rightArmPivot.rotation.x *= 0.8;
+                        }
+                    }
                 }
 
-                // 카메라 위치 및 시점 동기화
-                camera.position.set(player.pos.x, player.pos.y + player.height - 0.15, player.pos.z);
-                const euler = new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ');
-                camera.quaternion.setFromEuler(euler);
+                if (player.cameraMode === 1) {
+                    camera.position.copy(_eyePos);
+                    _euler.set(player.pitch, player.yaw, 0);
+                    camera.quaternion.setFromEuler(_euler);
+                } else if (player.cameraMode === 2) {
+                    const orbitDist = player.cameraDistance;
+                    const horizDist = Math.cos(player.pitch) * orbitDist;
+                    const vertOffset = Math.sin(player.pitch) * orbitDist;
+                    _targetCenter.set(player.pos.x, player.pos.y + 1.3, player.pos.z);
+
+                    _camTarget.copy(_targetCenter)
+                        .addScaledVector(_forwardVec, horizDist);
+                    _camTarget.y += vertOffset + 0.25;
+                    if (_camTarget.y < 0.7) _camTarget.y = 0.7;
+
+                    camera.position.copy(_camTarget);
+                    camera.lookAt(_targetCenter);
+                } else if (player.cameraMode === 3) {
+                    const orbitDist = player.cameraDistance;
+                    const horizDist = Math.cos(player.pitch) * orbitDist;
+                    const vertOffset = -Math.sin(player.pitch) * orbitDist;
+                    _targetCenter.set(player.pos.x, player.pos.y + 1.35, player.pos.z);
+
+                    _camTarget.copy(_targetCenter)
+                        .addScaledVector(_forwardVec, -horizDist);
+                    _camTarget.y += vertOffset + 0.35;
+                    if (_camTarget.y < 0.7) _camTarget.y = 0.7;
+
+                    camera.position.copy(_camTarget);
+                    _lookDir.set(
+                        -Math.sin(player.yaw) * Math.cos(player.pitch),
+                        Math.sin(player.pitch),
+                        -Math.cos(player.yaw) * Math.cos(player.pitch)
+                    );
+                    _targetCenter.addScaledVector(_lookDir, 4.0);
+                    camera.lookAt(_targetCenter);
+                }
 
                 // 다른 기기들과 실시간 위치·시선·상태 동기화
                 pushLocalPlayerState(false);
 
-                // 낙하 시 리스폰 (점프맵 진행 중이면 해당 점프맵 시작 지점 유지, R키 입력 시에만 광장 복귀)
+                // 낙하 시 리스폰
                 if (player.pos.y < -8 && !player.isCreativeDev) {
                     respawnPlayer(player.inParkourZone
                         ? "아래로 떨어져 현재 난이도 점프맵 시작 지점으로 돌아왔습니다! (광장 복귀: R키)"
                         : "아래로 떨어져 팀 스폰 지점으로 귀환했습니다!");
                 }
 
-                // 메인 광장 난이도 선택 발판(쉬움 / 보통 / 어려움) 밟기 판정 -> 해당 점프맵으로 이동
+                // 메인 광장 난이도 선택 발판(쉬움 / 보통 / 어려움) 밟기 판정
                 for (const pad of difficultyPadPositions) {
                     const distXZ = Math.hypot(player.pos.x - pad.x, player.pos.z - pad.z);
                     if (distXZ < 0.75 && Math.abs(player.pos.y - (pad.y - 0.3)) < 0.7) {
                         if (!player.isCreativeDev && player.team !== pad.team) {
-                            const now = performance.now();
-                            if (now - lastGateWarnTime > 2000) {
-                                lastGateWarnTime = now;
+                            const warnNow = performance.now();
+                            if (warnNow - lastGateWarnTime > 2000) {
+                                lastGateWarnTime = warnNow;
                                 addChatMessage("[입장 제한] 자신의 팀 진영에 있는 난이도 발판만 이용할 수 있습니다!", "text-orange-300 font-bold");
                             }
                         } else {
@@ -3141,11 +3536,11 @@
                         const diff = player.selectedDifficulty;
                         let isGoldenBottle = false;
                         if (diff === 'easy') {
-                            isGoldenBottle = false; // 쉬움: 기본 물병 100%
+                            isGoldenBottle = false;
                         } else if (diff === 'normal') {
-                            isGoldenBottle = Math.random() < 0.05; // 보통: 5% 확률 황금 물병
+                            isGoldenBottle = Math.random() < 0.05;
                         } else if (diff === 'hard') {
-                            isGoldenBottle = true; // 어려움: 오로지 황금 물병 100%
+                            isGoldenBottle = true;
                         }
 
                         if (isGoldenBottle) {
@@ -3159,19 +3554,28 @@
                     }
                 }
 
-                const zoneEl = document.getElementById('zone-indicator');
+                // DOM 텍스트는 실제로 값이 바뀔 때만 갱신해 브라우저 리플로우/렉 방지
+                let newZoneText = "현재 구역: 중앙 스폰 광장";
                 if (player.pos.x >= 44) {
-                    zoneEl.textContent = "현재 구역: ⚔️ 4팀 전용 PvP 결투장";
+                    newZoneText = "현재 구역: ⚔️ 4팀 전용 PvP 결투장";
                 } else if (player.pos.z <= -50) {
                     let laneName = "파랑 팀 전용 구역";
                     if (player.pos.x >= -12 && player.pos.x < 0) laneName = "초록 팀 전용 구역";
                     else if (player.pos.x >= 0 && player.pos.x < 12) laneName = "노랑 팀 전용 구역";
                     else if (player.pos.x >= 12) laneName = "빨강 팀 전용 구역";
-                    zoneEl.textContent = `현재 구역: 점프맵 하늘 공간 (${laneName})`;
+                    newZoneText = `현재 구역: 점프맵 하늘 공간 (${laneName})`;
                 } else if (player.pos.z > 6) {
-                    zoneEl.textContent = "현재 구역: 4팀 상점 & 대기 구역";
-                } else {
-                    zoneEl.textContent = "현재 구역: 중앙 스폰 광장";
+                    newZoneText = "현재 구역: 4팀 상점 & 대기 구역";
+                }
+                if (newZoneText !== lastZoneText) {
+                    lastZoneText = newZoneText;
+                    zoneEl.textContent = newZoneText;
+                }
+
+                const newCoordText = `XYZ: ${Math.round(player.pos.x)} / ${Math.round(player.pos.y)} / ${Math.round(player.pos.z)}`;
+                if (newCoordText !== lastCoordText) {
+                    lastCoordText = newCoordText;
+                    coordsEl.textContent = newCoordText;
                 }
             }
 

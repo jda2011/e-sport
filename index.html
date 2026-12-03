@@ -307,36 +307,40 @@
 
     <script>
         // =========================================================================
-        // 1. 기본 Three.js 씬 & 렌더러 초기화
+        // 1. Three.js 씬 · 카메라 · 렌더러 · 조명 초기화
         // =========================================================================
         const canvas = document.getElementById('game-canvas');
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x87ceeb);
-        scene.fog = new THREE.Fog(0x87ceeb, 45, 195);
+        scene.background = new THREE.Color(0x78a7ff);
+        scene.fog = new THREE.FogExp2(0x8bb8ff, 0.0042);
 
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 350);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 600);
         camera.rotation.order = 'YXZ';
 
-        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
         scene.add(ambientLight);
-        const dirLight = new THREE.DirectionalLight(0xfff8e7, 0.68);
-        dirLight.position.set(45, 90, 35);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.65);
+        dirLight.position.set(60, 120, 45);
         scene.add(dirLight);
 
         // =========================================================================
-        // 2. Web Audio API 효과음 합성기
+        // 2. Web Audio API 합성 효과음 엔진 (외부 사운드 URL 없이 순수 합성)
         // =========================================================================
         let audioCtx = null;
         function playGameSound(type) {
             try {
                 if (!audioCtx) {
-                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContextClass) audioCtx = new AudioContextClass();
                 }
+                if (!audioCtx) return;
                 if (audioCtx.state === 'suspended') audioCtx.resume();
+
                 const now = audioCtx.currentTime;
                 const osc = audioCtx.createOscillator();
                 const gain = audioCtx.createGain();
@@ -344,243 +348,191 @@
                 gain.connect(audioCtx.destination);
 
                 if (type === 'jump') {
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(220, now);
-                    osc.frequency.exponentialRampToValueAtTime(420, now + 0.11);
-                    gain.gain.setValueAtTime(0.12, now);
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(190, now);
+                    osc.frequency.exponentialRampToValueAtTime(360, now + 0.11);
+                    gain.gain.setValueAtTime(0.08, now);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
                     osc.start(now);
                     osc.stop(now + 0.12);
                 } else if (type === 'slime') {
-                    osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(160, now);
-                    osc.frequency.exponentialRampToValueAtTime(580, now + 0.22);
-                    gain.gain.setValueAtTime(0.18, now);
-                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(140, now);
+                    osc.frequency.exponentialRampToValueAtTime(520, now + 0.22);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
                     osc.start(now);
-                    osc.stop(now + 0.24);
-                } else if (type === 'hurt') {
+                    osc.stop(now + 0.23);
+                } else if (type === 'bow') {
                     osc.type = 'sawtooth';
-                    osc.frequency.setValueAtTime(170, now);
-                    osc.frequency.exponentialRampToValueAtTime(65, now + 0.18);
-                    gain.gain.setValueAtTime(0.18, now);
-                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+                    osc.frequency.setValueAtTime(420, now);
+                    osc.frequency.exponentialRampToValueAtTime(130, now + 0.16);
+                    gain.gain.setValueAtTime(0.09, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
                     osc.start(now);
-                    osc.stop(now + 0.19);
+                    osc.stop(now + 0.17);
                 } else if (type === 'buy' || type === 'plate') {
                     osc.type = 'sine';
-                    osc.frequency.setValueAtTime(520, now);
-                    osc.frequency.setValueAtTime(780, now + 0.08);
-                    gain.gain.setValueAtTime(0.14, now);
+                    osc.frequency.setValueAtTime(587.33, now);
+                    osc.frequency.setValueAtTime(880, now + 0.08);
+                    gain.gain.setValueAtTime(0.09, now);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
                     osc.start(now);
                     osc.stop(now + 0.2);
                 } else if (type === 'clear') {
                     osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(440, now);
-                    osc.frequency.setValueAtTime(554, now + 0.1);
-                    osc.frequency.setValueAtTime(659, now + 0.2);
-                    osc.frequency.setValueAtTime(880, now + 0.3);
-                    gain.gain.setValueAtTime(0.16, now);
-                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.1);
+                    osc.frequency.setValueAtTime(783.99, now + 0.2);
+                    osc.frequency.setValueAtTime(1046.5, now + 0.3);
+                    gain.gain.setValueAtTime(0.11, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
                     osc.start(now);
-                    osc.stop(now + 0.48);
-                } else if (type === 'bow') {
-                    osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(480, now);
-                    osc.frequency.exponentialRampToValueAtTime(190, now + 0.14);
-                    gain.gain.setValueAtTime(0.13, now);
-                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                    osc.stop(now + 0.45);
+                } else if (type === 'hurt') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(165, now);
+                    osc.frequency.linearRampToValueAtTime(75, now + 0.18);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
                     osc.start(now);
-                    osc.stop(now + 0.15);
+                    osc.stop(now + 0.19);
                 }
             } catch (e) {}
         }
 
         // =========================================================================
-        // 3. 도트 텍스처 & 머티리얼 생성
+        // 3. 마인크래프트 픽셀 블록 텍스처 및 재질(materials) 생성
         // =========================================================================
-        function createPixelTexture(drawFn) {
+        function createPixelTexture(baseHex, speckHex1, speckHex2, pattern = 'noise') {
             const c = document.createElement('canvas');
             c.width = 16;
             c.height = 16;
             const ctx = c.getContext('2d');
-            drawFn(ctx);
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 16, 16);
+
+            if (pattern === 'planks') {
+                ctx.fillStyle = speckHex1;
+                ctx.fillRect(0, 3, 16, 1);
+                ctx.fillRect(0, 7, 16, 1);
+                ctx.fillRect(0, 11, 16, 1);
+                ctx.fillRect(0, 15, 16, 1);
+                ctx.fillStyle = speckHex2;
+                ctx.fillRect(5, 0, 1, 4);
+                ctx.fillRect(11, 4, 1, 4);
+                ctx.fillRect(3, 8, 1, 4);
+                ctx.fillRect(13, 12, 1, 4);
+            } else if (pattern === 'ladder') {
+                ctx.clearRect(0, 0, 16, 16);
+                ctx.fillStyle = baseHex;
+                ctx.fillRect(2, 0, 2, 16);
+                ctx.fillRect(12, 0, 2, 16);
+                ctx.fillStyle = speckHex1;
+                for (let y = 2; y < 16; y += 4) {
+                    ctx.fillRect(2, y, 12, 2);
+                }
+            } else if (pattern === 'dispenser') {
+                ctx.fillStyle = speckHex1;
+                ctx.fillRect(2, 2, 12, 12);
+                ctx.fillStyle = '#18181b';
+                ctx.fillRect(5, 5, 6, 6);
+            } else {
+                for (let y = 0; y < 16; y++) {
+                    for (let x = 0; x < 16; x++) {
+                        const h = (x * 37 + y * 17) % 11;
+                        if (h === 0 || h === 1) {
+                            ctx.fillStyle = speckHex1;
+                            ctx.fillRect(x, y, 1, 1);
+                        } else if (h === 2) {
+                            ctx.fillStyle = speckHex2;
+                            ctx.fillRect(x, y, 1, 1);
+                        }
+                    }
+                }
+            }
+
             const tex = new THREE.CanvasTexture(c);
             tex.magFilter = THREE.NearestFilter;
             tex.minFilter = THREE.NearestFilter;
             return tex;
         }
 
-        const textures = {
-            grassTop: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#4ea832';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#3d8b26';
-                for (let i = 0; i < 24; i++) ctx.fillRect((i * 7) % 16, (i * 11) % 16, 2, 2);
-                ctx.fillStyle = '#65c445';
-                for (let i = 0; i < 16; i++) ctx.fillRect((i * 5 + 3) % 16, (i * 13) % 16, 1, 2);
-            }),
-            grassSide: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#79553a';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#5c3f29';
-                for (let i = 0; i < 20; i++) ctx.fillRect((i * 5) % 16, 4 + ((i * 7) % 12), 2, 2);
-                ctx.fillStyle = '#4ea832';
-                ctx.fillRect(0, 0, 16, 4);
-                ctx.fillRect(2, 4, 3, 2);
-                ctx.fillRect(9, 4, 4, 2);
-            }),
-            stone: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#7d7d7d';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#686868';
-                ctx.fillRect(1, 2, 5, 3);
-                ctx.fillRect(9, 6, 6, 4);
-                ctx.fillRect(3, 11, 7, 3);
-                ctx.fillStyle = '#929292';
-                ctx.fillRect(7, 1, 4, 2);
-                ctx.fillRect(1, 7, 4, 2);
-            }),
-            cobble: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#636363';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#484848';
-                ctx.fillRect(0, 4, 16, 1);
-                ctx.fillRect(0, 10, 16, 1);
-                ctx.fillRect(5, 0, 1, 4);
-                ctx.fillRect(11, 4, 1, 6);
-                ctx.fillRect(7, 10, 1, 6);
-                ctx.fillStyle = '#7c7c7c';
-                ctx.fillRect(1, 1, 3, 2);
-                ctx.fillRect(7, 1, 6, 2);
-                ctx.fillRect(2, 6, 7, 3);
-            }),
-            planks: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#a37b49';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#7d5c33';
-                ctx.fillRect(0, 3, 16, 1);
-                ctx.fillRect(0, 7, 16, 1);
-                ctx.fillRect(0, 11, 16, 1);
-                ctx.fillRect(0, 15, 16, 1);
-                ctx.fillStyle = '#ba8f58';
-                ctx.fillRect(2, 1, 8, 1);
-                ctx.fillRect(5, 5, 9, 1);
-            }),
-            wood: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#5c4024';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#422c17';
-                for (let x = 1; x < 16; x += 3) ctx.fillRect(x, 0, 1, 16);
-            }),
-            leaves: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#2d7a22';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#1e5716';
-                for (let i = 0; i < 28; i++) ctx.fillRect((i * 5) % 16, (i * 9) % 16, 2, 2);
-                ctx.fillStyle = '#439c35';
-                for (let i = 0; i < 18; i++) ctx.fillRect((i * 7 + 2) % 16, (i * 11) % 16, 2, 1);
-            }),
-            ice: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#8cc7ff';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#bfe2ff';
-                ctx.fillRect(2, 2, 4, 1);
-                ctx.fillRect(3, 3, 4, 1);
-                ctx.fillRect(9, 10, 5, 1);
-                ctx.fillRect(10, 11, 4, 1);
-            }),
-            slime: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#55c93b';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#3da326';
-                ctx.fillRect(3, 3, 10, 10);
-                ctx.fillStyle = '#83eb6b';
-                ctx.fillRect(4, 4, 3, 3);
-            }),
-            gold: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#facc15';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#fef08a';
-                ctx.fillRect(2, 2, 5, 5);
-                ctx.fillStyle = '#ca8a04';
-                ctx.fillRect(0, 14, 16, 2);
-                ctx.fillRect(14, 0, 2, 16);
-            }),
-            dispenser: createPixelTexture((ctx) => {
-                ctx.fillStyle = '#737373';
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = '#525252';
-                ctx.fillRect(0, 0, 16, 2);
-                ctx.fillRect(0, 14, 16, 2);
-                ctx.fillStyle = '#171717';
-                ctx.fillRect(5, 5, 6, 6);
-                ctx.fillRect(6, 4, 4, 8);
-            }),
-            ladder: createPixelTexture((ctx) => {
-                ctx.clearRect(0, 0, 16, 16);
-                ctx.fillStyle = '#9c6f3e';
-                ctx.fillRect(2, 0, 2, 16);
-                ctx.fillRect(12, 0, 2, 16);
-                ctx.fillRect(2, 3, 12, 2);
-                ctx.fillRect(2, 8, 12, 2);
-                ctx.fillRect(2, 13, 12, 2);
-            })
-        };
-
-        function makeWoolTexture(hex, darkHex) {
-            return createPixelTexture((ctx) => {
-                ctx.fillStyle = hex;
-                ctx.fillRect(0, 0, 16, 16);
-                ctx.fillStyle = darkHex;
-                for (let i = 0; i < 24; i++) ctx.fillRect((i * 5) % 16, (i * 7) % 16, 2, 2);
-            });
-        }
-
         const materials = {
-            grass: [
-                new THREE.MeshLambertMaterial({ map: textures.grassSide }),
-                new THREE.MeshLambertMaterial({ map: textures.grassSide }),
-                new THREE.MeshLambertMaterial({ map: textures.grassTop }),
-                new THREE.MeshLambertMaterial({ color: 0x6b4c32 }),
-                new THREE.MeshLambertMaterial({ map: textures.grassSide }),
-                new THREE.MeshLambertMaterial({ map: textures.grassSide })
-            ],
-            stone: new THREE.MeshLambertMaterial({ map: textures.stone }),
-            cobble: new THREE.MeshLambertMaterial({ map: textures.cobble }),
-            planks: new THREE.MeshLambertMaterial({ map: textures.planks }),
-            wood: new THREE.MeshLambertMaterial({ map: textures.wood }),
-            leaves: new THREE.MeshLambertMaterial({ map: textures.leaves }),
-            ice: new THREE.MeshLambertMaterial({ map: textures.ice, transparent: true, opacity: 0.88 }),
-            slime: new THREE.MeshLambertMaterial({ map: textures.slime, transparent: true, opacity: 0.9 }),
-            gold: new THREE.MeshLambertMaterial({ map: textures.gold }),
-            dispenser: [
-                new THREE.MeshLambertMaterial({ map: textures.stone }),
-                new THREE.MeshLambertMaterial({ map: textures.stone }),
-                new THREE.MeshLambertMaterial({ map: textures.stone }),
-                new THREE.MeshLambertMaterial({ map: textures.stone }),
-                new THREE.MeshLambertMaterial({ map: textures.dispenser }),
-                new THREE.MeshLambertMaterial({ map: textures.stone })
-            ],
-            woolBlue: new THREE.MeshLambertMaterial({ map: makeWoolTexture('#2563eb', '#1d4ed8') }),
-            woolGreen: new THREE.MeshLambertMaterial({ map: makeWoolTexture('#16a34a', '#15803d') }),
-            woolYellow: new THREE.MeshLambertMaterial({ map: makeWoolTexture('#eab308', '#ca8a04') }),
-            woolRed: new THREE.MeshLambertMaterial({ map: makeWoolTexture('#dc2626', '#b91c1c') }),
-            woolWhite: new THREE.MeshLambertMaterial({ map: makeWoolTexture('#f4f4f5', '#d4d4d8') }),
-            ladder: new THREE.MeshLambertMaterial({ map: textures.ladder, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide }),
-            barrier: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.0, depthWrite: false })
+            stone: new THREE.MeshLambertMaterial({ map: createPixelTexture('#7d7d7d', '#686868', '#949494') }),
+            cobble: new THREE.MeshLambertMaterial({ map: createPixelTexture('#6b7280', '#4b5563', '#9ca3af') }),
+            grass: new THREE.MeshLambertMaterial({ map: createPixelTexture('#4d9a38', '#3c7d2b', '#63b54c') }),
+            planks: new THREE.MeshLambertMaterial({ map: createPixelTexture('#b08550', '#8c6538', '#c79b63', 'planks') }),
+            wood: new THREE.MeshLambertMaterial({ map: createPixelTexture('#6b4423', '#523218', '#855832') }),
+            leaves: new THREE.MeshLambertMaterial({ map: createPixelTexture('#2e7d32', '#1b5e20', '#43a047') }),
+            gold: new THREE.MeshLambertMaterial({ map: createPixelTexture('#facc15', '#eab308', '#fef08a') }),
+            slime: new THREE.MeshLambertMaterial({
+                map: createPixelTexture('#65a30d', '#4d7c0f', '#a3e635'),
+                transparent: true,
+                opacity: 0.88
+            }),
+            ice: new THREE.MeshLambertMaterial({
+                map: createPixelTexture('#7dd3fc', '#38bdf8', '#e0f2fe'),
+                transparent: true,
+                opacity: 0.85
+            }),
+            woolBlue: new THREE.MeshLambertMaterial({ map: createPixelTexture('#2563eb', '#1d4ed8', '#3b82f6') }),
+            woolGreen: new THREE.MeshLambertMaterial({ map: createPixelTexture('#16a34a', '#15803d', '#22c55e') }),
+            woolYellow: new THREE.MeshLambertMaterial({ map: createPixelTexture('#eab308', '#ca8a04', '#facc15') }),
+            woolRed: new THREE.MeshLambertMaterial({ map: createPixelTexture('#dc2626', '#b91c1c', '#ef4444') }),
+            woolPurple: new THREE.MeshLambertMaterial({ map: createPixelTexture('#9333ea', '#7e22ce', '#a855f7') }),
+            dispenser: new THREE.MeshLambertMaterial({ map: createPixelTexture('#71717a', '#52525b', '#a1a1aa', 'dispenser') }),
+            ladder: new THREE.MeshLambertMaterial({
+                map: createPixelTexture('#a16207', '#713f12', '#ca8a04', 'ladder'),
+                transparent: true,
+                alphaTest: 0.5,
+                side: THREE.DoubleSide
+            }),
+            barrier: new THREE.MeshBasicMaterial({ visible: false })
         };
 
         // =========================================================================
-        // 4. 전역 게임 상태 & 플레이어 데이터
+        // 4. 전역 게임 상태 & 플레이어 데이터 (총 5팀 · 팀당 최대 2명 · 72도 5등분 방사형 구역)
         // =========================================================================
-        const ALL_TEAMS = [
-            { id: 'blue', name: '파랑팀', badgeClass: 'bg-blue-600 text-white', woolKey: 'woolBlue', spawnX: -6, spawnZ: 6, boothX: -12, boothZ: 12, maxMembers: 2, members: [], usedBottles: 0, eliminated: false },
-            { id: 'green', name: '초록팀', badgeClass: 'bg-emerald-600 text-white', woolKey: 'woolGreen', spawnX: 6, spawnZ: 6, boothX: 12, boothZ: 12, maxMembers: 2, members: [], usedBottles: 0, eliminated: false },
-            { id: 'yellow', name: '노랑팀', badgeClass: 'bg-yellow-500 text-zinc-950', woolKey: 'woolYellow', spawnX: -6, spawnZ: -6, boothX: -12, boothZ: -12, maxMembers: 2, members: [], usedBottles: 0, eliminated: false },
-            { id: 'red', name: '빨강팀', badgeClass: 'bg-red-600 text-white', woolKey: 'woolRed', spawnX: 6, spawnZ: -6, boothX: 12, boothZ: -12, maxMembers: 2, members: [], usedBottles: 0, eliminated: false }
+        const TEAM_SECTOR_DEFS = [
+            { id: 'blue', name: '파랑팀', badgeClass: 'bg-blue-600 text-white', woolKey: 'woolBlue', colorHex: 0x2563eb, angleDeg: -90 },
+            { id: 'green', name: '초록팀', badgeClass: 'bg-emerald-600 text-white', woolKey: 'woolGreen', colorHex: 0x16a34a, angleDeg: -18 },
+            { id: 'yellow', name: '노랑팀', badgeClass: 'bg-yellow-500 text-zinc-950', woolKey: 'woolYellow', colorHex: 0xeab308, angleDeg: 54 },
+            { id: 'red', name: '빨강팀', badgeClass: 'bg-red-600 text-white', woolKey: 'woolRed', colorHex: 0xdc2626, angleDeg: 126 },
+            { id: 'purple', name: '보라팀', badgeClass: 'bg-purple-600 text-white', woolKey: 'woolPurple', colorHex: 0x9333ea, angleDeg: 198 }
         ];
+
+        const ALL_TEAMS = TEAM_SECTOR_DEFS.map((def) => {
+            const rad = (def.angleDeg * Math.PI) / 180;
+            const dirX = Math.cos(rad);
+            const dirZ = Math.sin(rad);
+            return {
+                ...def,
+                rad,
+                dirX,
+                dirZ,
+                spawnX: Math.round(dirX * 8),
+                spawnZ: Math.round(dirZ * 8),
+                boothX: Math.round(dirX * 17),
+                boothZ: Math.round(dirZ * 17),
+                pvpX: Math.round(dirX * 46),
+                pvpDz: Math.round(dirZ * 46),
+                maxMembers: 2,
+                members: [],
+                usedBottles: 0,
+                eliminated: false
+            };
+        });
+
+        function getLobbyZoneTeamId(x, z) {
+            const dist = Math.hypot(x, z);
+            if (dist <= 3.2) return null;
+            let deg = (Math.atan2(z, x) * 180) / Math.PI;
+            // -126도 ~ +234도 범위로 정규화하여 72도씩 5등분
+            if (deg < -126) deg += 360;
+            const sectorIdx = Math.floor((deg + 126) / 72) % 5;
+            return ALL_TEAMS[sectorIdx].id;
+        }
 
         const gameState = {
             phase: 'lobby',
@@ -745,38 +697,56 @@
         const PARKOUR_START_Z = -400;
 
         function buildWorld() {
-            for (let x = -16; x <= 16; x++) {
-                for (let z = -16; z <= 16; z++) {
+            // 5팀 72도 방사형 균등 분할 중앙 광장 (x = -21..21, z = -21..21)
+            for (let x = -21; x <= 21; x++) {
+                for (let z = -21; z <= 21; z++) {
                     let mat = 'stone';
-                    if (Math.abs(x) <= 2 && Math.abs(z) <= 2) mat = 'gold';
-                    else if (x < -2 && z > 2) mat = 'woolBlue';
-                    else if (x > 2 && z > 2) mat = 'woolGreen';
-                    else if (x < -2 && z < -2) mat = 'woolYellow';
-                    else if (x > 2 && z < -2) mat = 'woolRed';
+                    const zoneTeam = getLobbyZoneTeamId(x, z);
+                    if (!zoneTeam) {
+                        mat = 'gold';
+                    } else if (zoneTeam === 'blue') {
+                        mat = 'woolBlue';
+                    } else if (zoneTeam === 'green') {
+                        mat = 'woolGreen';
+                    } else if (zoneTeam === 'yellow') {
+                        mat = 'woolYellow';
+                    } else if (zoneTeam === 'red') {
+                        mat = 'woolRed';
+                    } else if (zoneTeam === 'purple') {
+                        mat = 'woolPurple';
+                    }
                     addBlock(x, 0, z, mat);
                 }
             }
 
-            for (let i = -16; i <= 16; i++) {
+            // 중앙 광장 사방 외곽 투명 경계벽 (x = ±22, z = ±22)
+            for (let i = -21; i <= 21; i++) {
                 for (let h = 1; h <= 4; h++) {
-                    addBlock(-17, h, i, 'barrier', { solid: true });
-                    addBlock(17, h, i, 'barrier', { solid: true });
-                    addBlock(i, h, 17, 'barrier', { solid: true });
-                    addBlock(i, h, -17, 'barrier', { solid: true });
+                    addBlock(-22, h, i, 'barrier', { solid: true });
+                    addBlock(22, h, i, 'barrier', { solid: true });
+                    addBlock(i, h, 22, 'barrier', { solid: true });
+                    addBlock(i, h, -22, 'barrier', { solid: true });
                 }
             }
 
-            for (let i = -16; i <= 16; i++) {
-                if (Math.abs(i) <= 2) continue;
-                for (let h = 1; h <= 4; h++) {
-                    addBlock(0, h, i, 'barrier', { solid: true, teamBarrier: true });
-                    addBlock(i, h, 0, 'barrier', { solid: true, teamBarrier: true });
+            // 5개 섹터 경계선(-126°, -54°, +18°, +90°, +162°) 방사형 투명 경계벽
+            const boundaryAnglesDeg = [-126, -54, 18, 90, 162];
+            boundaryAnglesDeg.forEach((bDeg) => {
+                const bRad = (bDeg * Math.PI) / 180;
+                const bxDir = Math.cos(bRad);
+                const bzDir = Math.sin(bRad);
+                for (let r = 3.6; r <= 21.2; r += 0.85) {
+                    const wx = bxDir * r;
+                    const wz = bzDir * r;
+                    for (let h = 1; h <= 4; h++) {
+                        addBlock(wx, h, wz, 'barrier', { solid: true, teamBarrier: true });
+                    }
                 }
-            }
+            });
 
             centralDispenserGroup = new THREE.Group();
             addBlock(0, 1, 0, 'stone');
-            createWallSign(0, 1.02, 0.54, ['[팀 배정 발사기]', '위쪽 버튼을', '우클릭하세요!'], 0);
+            createWallSign(0, 1.02, 0.54, ['[5팀 배정 발사기]', '위쪽 버튼을', '우클릭하세요!'], 0);
 
             const dispMesh = new THREE.Mesh(unitBoxGeo, materials.dispenser);
             dispMesh.position.set(0, 2, 0);
@@ -791,53 +761,75 @@
             scene.add(centralDispenserGroup);
             interactiveButtons.push(btnMesh);
 
-            const teamColorsHex = {
-                blue: 0x2563eb,
-                green: 0x16a34a,
-                yellow: 0xeab308,
-                red: 0xdc2626
-            };
-
+            // 5팀 각각의 부채꼴 구역마다 동일한 구조의 상점 부스 & 점프맵 발판 3개 배치
             ALL_TEAMS.forEach((t) => {
                 const bx = t.boothX;
                 const bz = t.boothZ;
-                const dirX = bx > 0 ? -1 : 1;
-                const dirZ = bz > 0 ? -1 : 1;
-                const lookYaw = dirZ > 0 ? 0 : Math.PI;
+                // 부스에서 중앙(0, 0)을 바라보는 회전각
+                const lookYaw = Math.atan2(-t.dirX, -t.dirZ);
+                // 방사 방향의 수직(접선) 벡터
+                const tanX = -t.dirZ;
+                const tanZ = t.dirX;
 
-                for (let dx = -1; dx <= 2; dx++) {
-                    for (let dz = -1; dz <= 2; dz++) {
-                        addBlock(bx + dx * dirX, 4, bz + dz * dirZ, t.woolKey);
+                // 3×3 양털 지붕 & 뒤쪽 코너 원목 기둥
+                for (let lx = -1; lx <= 1; lx++) {
+                    for (let lz = -1; lz <= 1; lz++) {
+                        addBlock(bx + lx, 4, bz + lz, t.woolKey);
                     }
                 }
-                addBlock(bx - dirX, 1, bz - dirZ, 'wood');
-                addBlock(bx - dirX, 2, bz - dirZ, 'wood');
-                addBlock(bx - dirX, 3, bz - dirZ, 'wood');
+                const backX = Math.round(bx + t.dirX * 1.2);
+                const backZ = Math.round(bz + t.dirZ * 1.2);
+                addBlock(backX, 1, backZ, 'wood');
+                addBlock(backX, 2, backZ, 'wood');
+                addBlock(backX, 3, backZ, 'wood');
 
-                addBlock(bx, 1, bz + 2 * dirZ, 'planks');
-                addBlock(bx + dirX, 1, bz + 2 * dirZ, 'planks');
-                addBlock(bx + 2 * dirX, 1, bz + dirZ, 'planks');
-                createInteractiveTrapdoor(bx - 0.5 * dirX, 1.0, bz + 2 * dirZ + 0.52 * dirZ, dirZ > 0 ? 0 : Math.PI);
+                // 중앙 광장 방향 앞쪽 판자 카운터 & 우클릭 다락문
+                const frontX = Math.round(bx - t.dirX * 1.4);
+                const frontZ = Math.round(bz - t.dirZ * 1.4);
+                addBlock(frontX, 1, frontZ, 'planks');
+                addBlock(Math.round(frontX + tanX), 1, Math.round(frontZ + tanZ), 'planks');
+                createInteractiveTrapdoor(
+                    frontX - tanX * 0.9,
+                    1.0,
+                    frontZ - tanZ * 0.9,
+                    lookYaw
+                );
 
-                createMinecraftItemFrame(bx + dirX * 0.5, 4.0, bz + dirZ * 2.55, lookYaw, teamColorsHex[t.id]);
-                spawnShopVillager(bx + dirX * 0.5, 0.5, bz + dirZ * 0.8, t, lookYaw);
+                // 지붕 앞면 중앙에 팀 상징 액자 부착
+                createMinecraftItemFrame(
+                    bx - t.dirX * 1.55,
+                    4.0,
+                    bz - t.dirZ * 1.55,
+                    lookYaw,
+                    t.colorHex
+                );
 
-                const padBaseX = bx + dirX * 6;
-                const padZ = bz;
+                // 카운터 안쪽에서 정면(중앙 광장 플레이어)을 바라보는 상점 주민 스폰
+                spawnShopVillager(bx, 0.5, bz, t, lookYaw);
+
+                // 각 팀 부채꼴 중앙 라인(반경 11.5)에 쉬움 · 보통 · 어려움 점프맵 이동 발판 3개 나란히 배치
+                const padCenterX = t.dirX * 11.5;
+                const padCenterZ = t.dirZ * 11.5;
                 const courses = [
-                    { key: 'easy', label: '쉬움 점프맵', targetX: -12, mat: materials.woolGreen, offset: 0 },
-                    { key: 'medium', label: '보통 점프맵', targetX: 0, mat: materials.woolYellow, offset: 2 },
-                    { key: 'hard', label: '어려움 점프맵', targetX: 12, mat: materials.woolRed, offset: 4 }
+                    { key: 'easy', label: '쉬움 점프맵', targetX: -12, mat: materials.woolGreen, lateral: -1.7 },
+                    { key: 'medium', label: '보통 점프맵', targetX: 0, mat: materials.woolYellow, lateral: 0 },
+                    { key: 'hard', label: '어려움 점프맵', targetX: 12, mat: materials.woolRed, lateral: 1.7 }
                 ];
 
                 courses.forEach((c) => {
-                    const px = padBaseX + dirX * c.offset;
-                    const pz = padZ;
+                    const px = padCenterX + tanX * c.lateral;
+                    const pz = padCenterZ + tanZ * c.lateral;
                     const padMesh = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.92), c.mat);
                     padMesh.position.set(px, 0.57, pz);
                     scene.add(padMesh);
 
-                    createSign(px, 0.5, pz - dirZ * 1.15, [c.label, '밟으면 이동!'], dirZ > 0 ? 0 : Math.PI);
+                    createSign(
+                        px + t.dirX * 1.15,
+                        0.5,
+                        pz + t.dirZ * 1.15,
+                        [c.label, '밟으면 이동!'],
+                        lookYaw
+                    );
 
                     parkourTeleporters.push({
                         teamId: t.id,
@@ -1121,7 +1113,8 @@
             const group = new THREE.Group();
             const robeColor = teamObj.id === 'blue' ? 0x1d4ed8 :
                               teamObj.id === 'green' ? 0x15803d :
-                              teamObj.id === 'yellow' ? 0xca8a04 : 0xb91c1c;
+                              teamObj.id === 'yellow' ? 0xca8a04 :
+                              teamObj.id === 'purple' ? 0x7e22ce : 0xb91c1c;
 
             const body = new THREE.Mesh(
                 new THREE.BoxGeometry(0.62, 1.15, 0.42),
@@ -1177,7 +1170,7 @@
 
             const grassMatrices = [];
             const cobbleMatrices = [];
-            const woolMatrices = { woolBlue: [], woolGreen: [], woolYellow: [], woolRed: [] };
+            const woolMatrices = { woolBlue: [], woolGreen: [], woolYellow: [], woolRed: [], woolPurple: [] };
             const dummy = new THREE.Object3D();
 
             for (let x = -half; x <= half; x++) {
@@ -1197,14 +1190,15 @@
                     } else {
                         dummy.position.set(x, 0, z);
                         dummy.updateMatrix();
-                        if (x <= -43 && dz <= -43) {
-                            woolMatrices.woolBlue.push(dummy.matrix.clone());
-                        } else if (x >= 43 && dz <= -43) {
-                            woolMatrices.woolGreen.push(dummy.matrix.clone());
-                        } else if (x <= -43 && dz >= 43) {
-                            woolMatrices.woolYellow.push(dummy.matrix.clone());
-                        } else if (x >= 43 && dz >= 43) {
-                            woolMatrices.woolRed.push(dummy.matrix.clone());
+                        let matchedPvpTeam = null;
+                        for (const t of ALL_TEAMS) {
+                            if (Math.abs(x - t.pvpX) <= 4 && Math.abs(dz - t.pvpDz) <= 4) {
+                                matchedPvpTeam = t.woolKey;
+                                break;
+                            }
+                        }
+                        if (matchedPvpTeam) {
+                            woolMatrices[matchedPvpTeam].push(dummy.matrix.clone());
                         } else {
                             grassMatrices.push(dummy.matrix.clone());
                         }
@@ -1361,7 +1355,7 @@
                     if (Math.abs(tx) > half - 3 || Math.abs(tdz) > half - 3) continue;
                     if (getPvPRiverDepth(tx, tdz) > 0) continue;
                     if (bridgeCentersX.some((bx) => Math.abs(tx - bx) <= 3 && Math.abs(tdz) <= 11)) continue;
-                    if (Math.abs(tx) >= 42 && Math.abs(tdz) >= 42) continue;
+                    if (ALL_TEAMS.some((t) => Math.abs(tx - t.pvpX) <= 6 && Math.abs(tdz - t.pvpDz) <= 6)) continue;
 
                     let baseY = 0;
                     highlands.forEach((hl) => {
@@ -2232,8 +2226,8 @@
             if (!player.devMode) {
                 player.activeCourse = null;
                 const teamObj = ALL_TEAMS.find((t) => t.id === player.team);
-                const sx = teamObj ? (teamObj.spawnX > 0 ? 48 : -48) : 0;
-                const sz = teamObj ? PVP_CENTER_Z + (teamObj.spawnZ > 0 ? 48 : -48) : PVP_CENTER_Z - 18;
+                const sx = teamObj ? teamObj.pvpX : 0;
+                const sz = teamObj ? PVP_CENTER_Z + teamObj.pvpDz : PVP_CENTER_Z - 18;
                 teleportPlayer(sx, 1.65, sz, 0);
             }
             playGameSound('clear');
@@ -2442,12 +2436,9 @@
 
                 if (sb.teamBarrier) {
                     if (player.devMode || !player.team) continue;
-                    const tObj = ALL_TEAMS.find((t) => t.id === player.team);
-                    if (tObj) {
-                        const sameSideX = (tObj.spawnX < 0 && px <= 0.35) || (tObj.spawnX > 0 && px >= -0.35);
-                        const sameSideZ = (tObj.spawnZ < 0 && pz <= 0.35) || (tObj.spawnZ > 0 && pz >= -0.35);
-                        if (sameSideX && sameSideZ) continue;
-                    }
+                    if (Math.hypot(px, pz) <= 3.2) continue;
+                    const zoneTeamId = getLobbyZoneTeamId(px, pz);
+                    if (zoneTeamId === player.team) continue;
                 }
 
                 const b = sb.box;
@@ -2715,8 +2706,8 @@
                 }
                 if (gameState.phase === 'pvp') {
                     const teamObj = ALL_TEAMS.find((t) => t.id === player.team);
-                    const sx = teamObj ? (teamObj.spawnX > 0 ? 48 : -48) : 0;
-                    const sz = teamObj ? PVP_CENTER_Z + (teamObj.spawnZ > 0 ? 48 : -48) : PVP_CENTER_Z - 18;
+                    const sx = teamObj ? teamObj.pvpX : 0;
+                    const sz = teamObj ? PVP_CENTER_Z + teamObj.pvpDz : PVP_CENTER_Z - 18;
                     teleportPlayer(sx, 1.65, sz, 0);
                     showBanner('🔄 PvP 팀 진영 위치로 복귀했습니다!');
                 } else {

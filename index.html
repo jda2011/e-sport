@@ -3024,7 +3024,9 @@
                         player.fallStartY = player.y;
                         playGameSound('slime');
                     } else if (fallDist >= 3.0 && !player.flyMode && !isInWater()) {
-                        triggerDamageEffect(3, '높은 곳에서 추락했습니다!');
+                        // 3칸당 하트 1.5칸(3 HP) 감소, 6칸이면 하트 3칸(6 HP) 감소
+                        const fallDamage = Math.floor(fallDist);
+                        triggerDamageEffect(fallDamage, `높은 곳에서 추락했습니다! (-${(fallDamage / 2).toFixed(1)}❤️)`);
                         if (player.isDead) return;
                     }
                 }
@@ -3091,24 +3093,41 @@
                 if (keys['Space']) player.vy = isSneaking ? 6.2 : 4.2;
                 else if (isSneaking && len === 0) player.vy = -3.8;
                 else if (isSneaking && len > 0) player.vy = Math.sin(player.pitch) * 6.5;
+                else if (len > 0 && Math.abs(player.pitch) > 0.12) player.vy = Math.sin(player.pitch) * 3.2;
                 else player.vy = Math.max(-2.2, player.vy - 9.0 * dt);
                 player.fallStartY = player.y;
             } else {
                 player.vy -= 24.0 * dt;
             }
 
+            // 반블록(높이 0.62 이하 단차: 아치 다리 계단 등)은 점프 없이 W키 이동만으로 자동 올라가기
+            const maxStepHeight = 0.62;
             const nextX = player.x + player.vx * dt;
-            if (!checkAABBCollision(nextX, player.y + 0.05, player.z)) {
+            const hitX = checkAABBCollision(nextX, player.y + 0.05, player.z);
+            if (!hitX) {
                 player.x = nextX;
             } else {
-                player.vx = 0;
+                const stepUpY = hitX.box.maxY + 0.005;
+                if (stepUpY - player.y <= maxStepHeight && !checkAABBCollision(nextX, stepUpY, player.z)) {
+                    player.x = nextX;
+                    player.y = stepUpY;
+                } else {
+                    player.vx = 0;
+                }
             }
 
             const nextZ = player.z + player.vz * dt;
-            if (!checkAABBCollision(player.x, player.y + 0.05, nextZ)) {
+            const hitZ = checkAABBCollision(player.x, player.y + 0.05, nextZ);
+            if (!hitZ) {
                 player.z = nextZ;
             } else {
-                player.vz = 0;
+                const stepUpY = hitZ.box.maxY + 0.005;
+                if (stepUpY - player.y <= maxStepHeight && !checkAABBCollision(player.x, stepUpY, nextZ)) {
+                    player.z = nextZ;
+                    player.y = stepUpY;
+                } else {
+                    player.vz = 0;
+                }
             }
 
             const nextY = player.y + player.vy * dt;

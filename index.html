@@ -1070,6 +1070,21 @@
                     }
                 }
 
+                // 5팀 72도 방사형 구역 경계 투명벽 (팀 배정 후 각 팀 구역 격리, 개발자는 통과 가능)
+                const boundaryAnglesDeg = [-126, -54, 18, 90, 162];
+                boundaryAnglesDeg.forEach((bDeg) => {
+                    const bRad = (bDeg * Math.PI) / 180;
+                    const bxDir = Math.cos(bRad);
+                    const bzDir = Math.sin(bRad);
+                    for (let r = 3.6; r <= 21.2; r += 0.85) {
+                        const wx = bxDir * r;
+                        const wz = bzDir * r;
+                        for (let h = 1; h <= 4; h++) {
+                            addBlock(wx, h, wz, 'barrier', { solid: true, teamBarrier: true });
+                        }
+                    }
+                });
+
                 centralDispenserGroup = new THREE.Group();
                 addBlock(0, 1, 0, 'stone');
                 createWallSign(0, 1.02, 0.54, ['[5팀 배정 발사기]', '위쪽 버튼을', '우클릭하세요!'], 0);

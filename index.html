@@ -6,6 +6,7 @@
     <title>점프! 준비! 결투! 게임으로 보는 물낭비</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <style>
         * {
             user-select: none;
@@ -339,7 +340,8 @@
 
     <script>
         // =========================================================================
-        // 0. 기기 자동 감지 (추적 방지에 걸리지 않도록 안전한 방식으로 감지) 및 순수 메모리 브릿지
+        // 0. 기기 자동 감지 & 다른 기기 실시간 멀티플레이 브릿지 (WebRTC PeerJS + BroadcastChannel)
+        //    (쿠키 · localStorage · sessionStorage 일절 미사용 -> 브라우저 추적 방지 차단 없음)
         // =========================================================================
         const isTabletDevice = (() => {
             try {
@@ -363,11 +365,16 @@
 
             window.MultiplayerBridge = {
                 enabled: false,
+                isHost: false,
                 uid: createMemoryUid(),
                 roomId: 'room-1',
                 channel: null,
+                peer: null,
+                hostConn: null,
+                clientConns: new Map(),
                 remotePlayers: {},
                 seenEventIds: new Set(),
+                lastKnownState: null,
 
                 init(roomCode) {
                     this.roomId = (roomCode || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
@@ -376,38 +383,176 @@
                         try { this.channel.close(); } catch (e) {}
                         this.channel = null;
                     }
+                    if (this.peer) {
+                        try { this.peer.destroy(); } catch (e) {}
+                        this.peer = null;
+                    }
+                    this.clientConns.clear();
+                    this.hostConn = null;
+                    this.isHost = false;
+
+                    // 1) 동일 기기 내 다른 탭/창 즉시 동기화 (BroadcastChannel)
                     try {
                         if (typeof BroadcastChannel !== 'undefined') {
                             this.channel = new BroadcastChannel('mc_web_pvp_' + this.roomId);
-                            this.channel.onmessage = (ev) => {
-                                const msg = ev.data;
-                                if (!msg || msg.senderId === this.uid) return;
-                                if (msg.kind === 'state' && msg.payload) {
-                                    this.remotePlayers[msg.senderId] = { ...msg.payload, updatedAt: Date.now() };
-                                    this.pruneAndRender();
-                                } else if (msg.kind === 'event' && msg.payload) {
-                                    if (msg.eventId && this.seenEventIds.has(msg.eventId)) return;
-                                    if (msg.eventId) this.seenEventIds.add(msg.eventId);
-                                    if (typeof window.handleRemoteEvent === 'function') {
-                                        window.handleRemoteEvent(msg.payload);
-                                    }
-                                } else if (msg.kind === 'leave') {
-                                    delete this.remotePlayers[msg.senderId];
-                                    this.pruneAndRender();
-                                }
-                            };
+                            this.channel.onmessage = (ev) => this.handleIncomingPacket(ev.data);
                             this.enabled = true;
-                            if (badge) badge.textContent = `● 멀티플레이 연결됨 (방: ${this.roomId})`;
-                            return;
                         }
                     } catch (e) {}
-                    if (badge) badge.textContent = `● 로컬 플레이 준비됨 (방: ${this.roomId})`;
+
+                    // 2) 다른 기기(노트북 <-> 태블릿 PC 등) 인터넷 실시간 동기화 (PeerJS WebRTC)
+                    if (typeof Peer !== 'undefined') {
+                        const hostPeerId = 'mc-pvp-host-' + this.roomId.toLowerCase();
+                        if (badge) badge.textContent = `● 방 [${this.roomId}] 접속 연결 중...`;
+                        this.connectAsClientOrHost(hostPeerId, badge);
+                    } else {
+                        if (badge) badge.textContent = `● 멀티플레이 준비됨 (방: ${this.roomId})`;
+                    }
+                },
+
+                connectAsClientOrHost(hostPeerId, badge) {
+                    try {
+                        const clientPeer = new Peer(undefined, { debug: 0 });
+                        this.peer = clientPeer;
+
+                        clientPeer.on('open', () => {
+                            const conn = clientPeer.connect(hostPeerId, { reliable: false });
+                            let connected = false;
+
+                            const fallbackTimer = setTimeout(() => {
+                                if (!connected) {
+                                    try { conn.close(); } catch (e) {}
+                                    try { clientPeer.destroy(); } catch (e) {}
+                                    this.becomeRoomHost(hostPeerId, badge);
+                                }
+                            }, 2200);
+
+                            conn.on('open', () => {
+                                connected = true;
+                                clearTimeout(fallbackTimer);
+                                this.isHost = false;
+                                this.hostConn = conn;
+                                this.enabled = true;
+                                if (badge) badge.textContent = `● 다른 기기 멀티 연결됨 (방: ${this.roomId})`;
+                                if (this.lastKnownState) {
+                                    this.pushState(this.lastKnownState);
+                                }
+                            });
+
+                            conn.on('data', (packet) => {
+                                this.handleIncomingPacket(packet);
+                            });
+
+                            conn.on('close', () => {
+                                this.hostConn = null;
+                                if (badge) badge.textContent = `● 방 호스트 재연결 중...`;
+                                setTimeout(() => this.connectAsClientOrHost(hostPeerId, badge), 1200);
+                            });
+
+                            conn.on('error', () => {
+                                clearTimeout(fallbackTimer);
+                                try { clientPeer.destroy(); } catch (e) {}
+                                this.becomeRoomHost(hostPeerId, badge);
+                            });
+                        });
+
+                        clientPeer.on('error', (err) => {
+                            if (err && err.type === 'peer-unavailable') {
+                                try { clientPeer.destroy(); } catch (e) {}
+                                this.becomeRoomHost(hostPeerId, badge);
+                            }
+                        });
+                    } catch (e) {
+                        if (badge) badge.textContent = `● 멀티플레이 준비됨 (방: ${this.roomId})`;
+                    }
+                },
+
+                becomeRoomHost(hostPeerId, badge) {
+                    try {
+                        const hostPeer = new Peer(hostPeerId, { debug: 0 });
+                        this.peer = hostPeer;
+
+                        hostPeer.on('open', () => {
+                            this.isHost = true;
+                            this.enabled = true;
+                            if (badge) badge.textContent = `● 방 호스트 개설됨 (방: ${this.roomId})`;
+                        });
+
+                        hostPeer.on('connection', (conn) => {
+                            conn.on('open', () => {
+                                this.clientConns.set(conn.peer, conn);
+                                // 새 접속자에게 현재 방의 모든 플레이어 상태 즉시 전달
+                                if (this.lastKnownState) {
+                                    try {
+                                        conn.send({ kind: 'state', senderId: this.uid, payload: this.lastKnownState });
+                                    } catch (e) {}
+                                }
+                                Object.entries(this.remotePlayers).forEach(([pid, pdata]) => {
+                                    try {
+                                        conn.send({ kind: 'state', senderId: pid, payload: pdata });
+                                    } catch (e) {}
+                                });
+                            });
+                            conn.on('data', (packet) => {
+                                this.handleIncomingPacket(packet);
+                                // 호스트가 다른 모든 접속 기기에 중계
+                                this.clientConns.forEach((otherConn, peerKey) => {
+                                    if (peerKey !== conn.peer && otherConn.open) {
+                                        try { otherConn.send(packet); } catch (e) {}
+                                    }
+                                });
+                            });
+                            conn.on('close', () => {
+                                this.clientConns.delete(conn.peer);
+                            });
+                        });
+
+                        hostPeer.on('error', (err) => {
+                            // 이미 다른 기기가 먼저 호스트를 선점한 경우 클라이언트로 전환
+                            if (err && err.type === 'unavailable-id') {
+                                try { hostPeer.destroy(); } catch (e) {}
+                                this.connectAsClientOrHost(hostPeerId, badge);
+                            }
+                        });
+                    } catch (e) {}
+                },
+
+                handleIncomingPacket(msg) {
+                    if (!msg || msg.senderId === this.uid) return;
+                    if (msg.kind === 'state' && msg.payload) {
+                        this.remotePlayers[msg.senderId] = { ...msg.payload, updatedAt: Date.now() };
+                        this.pruneAndRender();
+                    } else if (msg.kind === 'event' && msg.payload) {
+                        if (msg.eventId && this.seenEventIds.has(msg.eventId)) return;
+                        if (msg.eventId) this.seenEventIds.add(msg.eventId);
+                        if (typeof window.handleRemoteEvent === 'function') {
+                            window.handleRemoteEvent(msg.payload);
+                        }
+                    } else if (msg.kind === 'leave') {
+                        delete this.remotePlayers[msg.senderId];
+                        this.pruneAndRender();
+                    }
+                },
+
+                broadcastPacket(packet) {
+                    if (this.channel) {
+                        try { this.channel.postMessage(packet); } catch (e) {}
+                    }
+                    if (this.isHost) {
+                        this.clientConns.forEach((conn) => {
+                            if (conn.open) {
+                                try { conn.send(packet); } catch (e) {}
+                            }
+                        });
+                    } else if (this.hostConn && this.hostConn.open) {
+                        try { this.hostConn.send(packet); } catch (e) {}
+                    }
                 },
 
                 pruneAndRender() {
                     const now = Date.now();
                     Object.keys(this.remotePlayers).forEach((id) => {
-                        if (now - (this.remotePlayers[id].updatedAt || 0) > 15000) {
+                        if (now - (this.remotePlayers[id].updatedAt || 0) > 12000) {
                             delete this.remotePlayers[id];
                         }
                     });
@@ -417,35 +562,32 @@
                 },
 
                 pushState(stateObj) {
-                    if (!this.channel) return;
-                    try {
-                        this.channel.postMessage({
-                            kind: 'state',
-                            senderId: this.uid,
-                            payload: stateObj
-                        });
-                    } catch (e) {}
+                    this.lastKnownState = stateObj;
+                    this.broadcastPacket({
+                        kind: 'state',
+                        senderId: this.uid,
+                        payload: stateObj
+                    });
                     this.pruneAndRender();
                 },
 
                 sendEvent(evObj) {
-                    if (!this.channel) return;
-                    try {
-                        this.channel.postMessage({
-                            kind: 'event',
-                            eventId: this.uid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                            senderId: this.uid,
-                            payload: evObj
-                        });
-                    } catch (e) {}
+                    this.broadcastPacket({
+                        kind: 'event',
+                        eventId: this.uid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                        senderId: this.uid,
+                        payload: evObj
+                    });
                 },
 
                 leaveRoom() {
-                    if (!this.channel) return;
-                    try {
-                        this.channel.postMessage({ kind: 'leave', senderId: this.uid });
-                        this.channel.close();
-                    } catch (e) {}
+                    this.broadcastPacket({ kind: 'leave', senderId: this.uid });
+                    if (this.channel) {
+                        try { this.channel.close(); } catch (e) {}
+                    }
+                    if (this.peer) {
+                        try { this.peer.destroy(); } catch (e) {}
+                    }
                 }
             };
 
@@ -930,20 +1072,6 @@
                         addBlock(i, h, -22, 'barrier', { solid: true, outerBarrier: true });
                     }
                 }
-
-                const boundaryAnglesDeg = [-126, -54, 18, 90, 162];
-                boundaryAnglesDeg.forEach((bDeg) => {
-                    const bRad = (bDeg * Math.PI) / 180;
-                    const bxDir = Math.cos(bRad);
-                    const bzDir = Math.sin(bRad);
-                    for (let r = 3.6; r <= 21.2; r += 0.85) {
-                        const wx = bxDir * r;
-                        const wz = bzDir * r;
-                        for (let h = 1; h <= 4; h++) {
-                            addBlock(wx, h, wz, 'barrier', { solid: true, teamBarrier: true });
-                        }
-                    }
-                });
 
                 centralDispenserGroup = new THREE.Group();
                 addBlock(0, 1, 0, 'stone');
@@ -1835,15 +1963,21 @@
                     let entry = remoteAvatarMeshes.get(id);
                     const tObj = ALL_TEAMS.find((t) => t.id === data.team);
                     const colorHex = tObj ? tObj.colorHex : (data.devMode ? 0x9333ea : 0x0284c7);
+                    const labelText = data.devMode ? `[DEV] ${data.name || 'Player'}` : (tObj ? `[${tObj.name}] ${data.name || 'Player'}` : (data.name || 'Player'));
 
                     if (!entry) {
                         const grp = createSteveAvatarGroup(colorHex);
-                        const labelText = data.devMode ? `[DEV] ${data.name || 'Player'}` : (tObj ? `[${tObj.name}] ${data.name || 'Player'}` : (data.name || 'Player'));
                         const nameplate = createNameplateSprite(labelText);
                         grp.add(nameplate);
                         scene.add(grp);
                         entry = { group: grp, nameplate, labelText };
                         remoteAvatarMeshes.set(id, entry);
+                    } else if (entry.labelText !== labelText) {
+                        entry.group.remove(entry.nameplate);
+                        const newPlate = createNameplateSprite(labelText);
+                        entry.group.add(newPlate);
+                        entry.nameplate = newPlate;
+                        entry.labelText = labelText;
                     }
 
                     entry.group.userData.shirtMat.color.setHex(colorHex);
@@ -1874,6 +2008,12 @@
                 if (ev.type === 'chat' && ev.text) {
                     addChatMessage(ev.text, ev.colorClass || 'text-zinc-100');
                 } else if (ev.type === 'attack' && window.MultiplayerBridge && ev.targetUid === window.MultiplayerBridge.uid) {
+                    if (typeof ev.kbX === 'number' && typeof ev.kbZ === 'number') {
+                        player.vx += ev.kbX;
+                        player.vz += ev.kbZ;
+                        player.vy = Math.max(player.vy, 4.2);
+                        player.onGround = false;
+                    }
                     triggerDamageEffect(ev.damage || 3, `${ev.attackerName || '상대 플레이어'}에게 공격받았습니다!`);
                 } else if (ev.type === 'phase' && ev.phase) {
                     if (ev.phase === 'parkour') startMatch();
@@ -2092,11 +2232,14 @@
                         ar.localOffset.copy(hitRemotePos).sub(hitRemoteEntry.group.position);
                         playGameSound('hurt');
                         if (window.MultiplayerBridge && gameState.phase !== 'shop') {
+                            const kbDir = ar.vel.clone().setY(0).normalize();
                             window.MultiplayerBridge.sendEvent({
                                 type: 'attack',
                                 targetUid: hitRemoteId,
                                 attackerName: player.name,
-                                damage: 7
+                                damage: 7,
+                                kbX: kbDir.x * 5.5,
+                                kbZ: kbDir.z * 5.5
                             });
                         }
                         continue;
@@ -2797,6 +2940,7 @@
                 player.attackCooldown = (held && held.cooldown) ? held.cooldown : 0.4;
 
                 const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+                const kbForce = (held && held.knockback) ? held.knockback : 4.5;
                 remoteAvatarMeshes.forEach((entry, uid) => {
                     if (!entry.group.visible) return;
                     const toTarget = new THREE.Vector3(
@@ -2808,11 +2952,14 @@
                     if (dist <= 3.8 && dist > 0.01 && forward.dot(toTarget.normalize()) > 0.45) {
                         playGameSound('hurt');
                         if (window.MultiplayerBridge) {
+                            const kbDir = toTarget.normalize();
                             window.MultiplayerBridge.sendEvent({
                                 type: 'attack',
                                 targetUid: uid,
                                 attackerName: player.name,
-                                damage: dmg
+                                damage: dmg,
+                                kbX: kbDir.x * kbForce,
+                                kbZ: kbDir.z * kbForce
                             });
                         }
                     }
@@ -3248,9 +3395,10 @@
                         player.lastSpaceTapTime = now;
                     }
                     if (!player.flyMode) {
-                        player.jumpBufferTimer = 0.16;
-                        if (player.onGround || player.coyoteTimer > 0) {
-                            player.vy = 8.4;
+                        player.jumpBufferTimer = 0.22;
+                        const nearGround = !!checkAABBCollision(player.x, player.y - 0.22, player.z);
+                        if (player.onGround || nearGround || player.coyoteTimer > 0) {
+                            player.vy = 8.6;
                             player.onGround = false;
                             player.coyoteTimer = 0;
                             player.jumpBufferTimer = 0;
@@ -3283,22 +3431,27 @@
             let lastDragX = 0;
             let lastDragY = 0;
 
-            window.addEventListener('mousemove', (e) => {
+            function handleLookMove(e) {
                 if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
-                const sensitivity = 0.0024;
+                const sensitivity = 0.0028;
                 if (document.pointerLockElement === canvas) {
-                    player.yaw -= e.movementX * sensitivity;
-                    player.pitch -= e.movementY * sensitivity;
+                    player.yaw -= (e.movementX || 0) * sensitivity;
+                    player.pitch -= (e.movementY || 0) * sensitivity;
                 } else if (isMouseDragging) {
-                    player.yaw -= (e.clientX - lastDragX) * 0.005;
-                    player.pitch -= (e.clientY - lastDragY) * 0.005;
+                    player.yaw -= (e.clientX - lastDragX) * 0.0062;
+                    player.pitch -= (e.clientY - lastDragY) * 0.0062;
                     lastDragX = e.clientX;
                     lastDragY = e.clientY;
+                } else {
+                    return;
                 }
                 const maxPitch = Math.PI / 2 - 0.02;
                 player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch));
                 syncCameraImmediate();
-            });
+            }
+
+            document.addEventListener('pointermove', handleLookMove, { passive: true });
+            document.addEventListener('mousemove', handleLookMove, { passive: true });
 
             window.addEventListener('mouseup', () => { isMouseDragging = false; });
             window.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -3391,9 +3544,9 @@
                     player.drownDamageTimer = 0;
                 }
 
-                const groundBlock = checkAABBCollision(player.x, player.y - 0.12, player.z);
+                const groundBlock = checkAABBCollision(player.x, player.y - 0.20, player.z);
                 const wasOnGround = player.onGround;
-                player.onGround = !!groundBlock && player.vy <= 0.05;
+                player.onGround = !!groundBlock && player.vy <= 0.15;
                 const isSneaking = (keys['ShiftLeft'] || keys['ShiftRight']) && !player.flyMode;
 
                 if (player.onGround) {
@@ -3410,10 +3563,10 @@
                             if (player.isDead) return;
                         }
                     }
-                    player.coyoteTimer = 0.18;
+                    player.coyoteTimer = 0.22;
                     player.fallStartY = player.y;
                     if (player.jumpBufferTimer > 0 && !player.flyMode) {
-                        player.vy = 8.4;
+                        player.vy = 8.6;
                         player.onGround = false;
                         player.jumpBufferTimer = 0;
                         playGameSound('jump');
@@ -3675,7 +3828,7 @@
                 }
 
                 hudSyncAccum += dt;
-                if (hudSyncAccum >= 0.25) {
+                if (hudSyncAccum >= 0.08) {
                     hudSyncAccum = 0;
                     updateHUD();
                     if (window.MultiplayerBridge) {

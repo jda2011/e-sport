@@ -2810,10 +2810,7 @@
                 }
                 clearAllPressedKeys();
                 if (!titleScreen.classList.contains('hidden') || !deathModal.classList.contains('hidden')) return;
-                try {
-                    const lp = canvas.requestPointerLock();
-                    if (lp && typeof lp.catch === 'function') lp.catch(() => {});
-                } catch (e) {}
+                lockPointerSafe();
             }
 
             function resetWholeGame() {
@@ -2928,10 +2925,7 @@
                 deathModal.classList.add('hidden');
                 teleportPlayer(0, 1.65, 4, 0);
                 updateHUD();
-                try {
-                    const lp = canvas.requestPointerLock();
-                    if (lp && typeof lp.catch === 'function') lp.catch(() => {});
-                } catch (e) {}
+                lockPointerSafe();
             }
 
             function syncCameraImmediate() {
@@ -3224,10 +3218,7 @@
                     });
                 }
                 showBanner('환영합니다! 중앙 발사기 버튼을 우클릭해 팀을 배정받으세요.');
-                try {
-                    const lp = canvas.requestPointerLock();
-                    if (lp && typeof lp.catch === 'function') lp.catch(() => {});
-                } catch (err) {}
+                lockPointerSafe();
             };
 
             if (pendingStartGame) {
@@ -3260,10 +3251,7 @@
                 teleportPlayer(specX, Math.max(6.0, player.y), specZ, player.yaw);
                 updateHUD();
                 showBanner('👻 PvP 결투장 관전 모드 진입', 'PvP 종료 시까지 결투장 내부를 투명화 상태로 관전합니다.');
-                try {
-                    const lp = canvas.requestPointerLock();
-                    if (lp && typeof lp.catch === 'function') lp.catch(() => {});
-                } catch (e) {}
+                lockPointerSafe();
             });
 
             function submitChatInput() {
@@ -3332,7 +3320,7 @@
                     e.preventDefault();
                     e.stopPropagation();
                     submitChatInput();
-                } else if ((e.shiftKey && normalizeKeyCode(e) === 'KeyZ') || e.key === 'Escape') {
+                } else if (e.shiftKey && e.code === 'KeyZ') {
                     e.preventDefault();
                     e.stopPropagation();
                     closeShopAndChatModals();
@@ -3357,12 +3345,35 @@
                 return '';
             }
 
+            function lockPointerSafe() {
+                if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
+                canvas.style.cursor = 'none';
+                if (document.pointerLockElement === canvas) return;
+                try {
+                    const lp = canvas.requestPointerLock({ unadjustedMovement: true });
+                    if (lp && typeof lp.catch === 'function') {
+                        lp.catch(() => {
+                            try {
+                                const fb = canvas.requestPointerLock();
+                                if (fb && typeof fb.catch === 'function') fb.catch(() => {});
+                            } catch (e2) {}
+                        });
+                    }
+                } catch (err) {
+                    try {
+                        const fb = canvas.requestPointerLock();
+                        if (fb && typeof fb.catch === 'function') fb.catch(() => {});
+                    } catch (e3) {}
+                }
+            }
+
             document.addEventListener('pointerlockchange', () => {
                 if (document.pointerLockElement === canvas) {
                     canvas.style.cursor = 'none';
+                    lastMouseClientX = null;
+                    lastMouseClientY = null;
                 } else {
-                    clearAllPressedKeys();
-                    if (titleScreen.classList.contains('hidden') && !isTypingOrModalOpen()) {
+                    if (titleScreen.classList.contains('hidden') && !isTypingOrModalOpen() && !player.isDead) {
                         canvas.style.cursor = 'none';
                     }
                 }
@@ -3371,6 +3382,8 @@
             window.addEventListener('blur', () => {
                 clearAllPressedKeys();
                 player.isSprinting = false;
+                lastMouseClientX = null;
+                lastMouseClientY = null;
             });
 
             // Shift+Z 채팅 열기 / 닫기 토글 및 단축키 처리
@@ -3417,6 +3430,11 @@
                 }
 
                 if (isTypingOrModalOpen()) return;
+
+                // ESC/상호작용 창이 아닌 일반 플레이 중 키 입력 시 마우스가 화면 밖으로 나가지 않도록 자동 잠금
+                if (document.pointerLockElement !== canvas) {
+                    lockPointerSafe();
+                }
 
                 if (code === 'Enter') {
                     e.preventDefault();
@@ -3580,46 +3598,53 @@
                 }
             });
 
-            // 이동키 조작 중 및 정지 상태 모두에서 끊김 없는 초고속 목표각 누적 + 프레임 보간 회전 처리
+            // 마우스 이동 즉시 시점 회전(0ms 딜레이) 및 화면 밖 이탈 방지
             let lastMouseClientX = null;
             let lastMouseClientY = null;
+            let edgeTurnDirX = 0;
+            let edgeTurnDirY = 0;
 
-            function accumulateCameraLookDelta(dx, dy, sens) {
+            function applyCameraLookDelta(dx, dy, sens) {
                 if (!dx && !dy) return;
-                // 비정상적인 단일 프레임 점프값 방어 (트랙패드/포인터락 전환 튐 방지)
-                const clampedDx = Math.max(-180, Math.min(180, dx));
-                const clampedDy = Math.max(-180, Math.min(180, dy));
-                player.targetYaw -= clampedDx * sens;
-                player.targetPitch -= clampedDy * sens;
+                const clampedDx = Math.max(-220, Math.min(220, dx));
+                const clampedDy = Math.max(-220, Math.min(220, dy));
+                player.yaw -= clampedDx * sens;
+                player.pitch -= clampedDy * sens;
                 const maxPitch = Math.PI / 2 - 0.02;
-                player.targetPitch = Math.max(-maxPitch, Math.min(maxPitch, player.targetPitch));
+                player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch));
+                player.targetYaw = player.yaw;
+                player.targetPitch = player.pitch;
             }
 
-            function handleRawPointerMove(e) {
+            window.addEventListener('mousemove', (e) => {
                 if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) {
                     lastMouseClientX = null;
                     lastMouseClientY = null;
+                    edgeTurnDirX = 0;
+                    edgeTurnDirY = 0;
                     return;
                 }
                 if (document.pointerLockElement === canvas) {
-                    accumulateCameraLookDelta(e.movementX || 0, e.movementY || 0, 0.0026);
+                    applyCameraLookDelta(e.movementX || 0, e.movementY || 0, 0.0028);
                     lastMouseClientX = null;
                     lastMouseClientY = null;
+                    edgeTurnDirX = 0;
+                    edgeTurnDirY = 0;
                 } else {
-                    if (lastMouseClientX !== null && lastMouseClientY !== null) {
-                        const dx = e.clientX - lastMouseClientX;
-                        const dy = e.clientY - lastMouseClientY;
-                        accumulateCameraLookDelta(dx, dy, 0.0045);
-                    }
+                    const stepX = (lastMouseClientX !== null) ? (e.clientX - lastMouseClientX) : (e.movementX || 0);
+                    const stepY = (lastMouseClientY !== null) ? (e.clientY - lastMouseClientY) : (e.movementY || 0);
+                    applyCameraLookDelta(stepX, stepY, 0.0048);
                     lastMouseClientX = e.clientX;
                     lastMouseClientY = e.clientY;
-                }
-            }
 
-            if ('onpointerrawupdate' in window) {
-                window.addEventListener('pointerrawupdate', handleRawPointerMove, { passive: true });
-            }
-            window.addEventListener('mousemove', handleRawPointerMove, { passive: true });
+                    // 포인터 잠금이 브라우저 정책으로 보류된 환경에서도 화면 가장자리에 닿으면 계속 회전
+                    const w = window.innerWidth;
+                    const h = window.innerHeight;
+                    const margin = 24;
+                    edgeTurnDirX = e.clientX <= margin ? 1 : (e.clientX >= w - margin ? -1 : 0);
+                    edgeTurnDirY = e.clientY <= margin ? 1 : (e.clientY >= h - margin ? -1 : 0);
+                }
+            }, { passive: true });
 
             window.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -3633,14 +3658,7 @@
 
             window.addEventListener('mousedown', (e) => {
                 if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
-                canvas.style.cursor = 'none';
-
-                if (document.pointerLockElement !== canvas) {
-                    try {
-                        const lp = canvas.requestPointerLock();
-                        if (lp && typeof lp.catch === 'function') lp.catch(() => {});
-                    } catch (err) {}
-                }
+                lockPointerSafe();
 
                 if (e.button === 0) {
                     performPrimaryAttack();
@@ -3708,17 +3726,24 @@
             let netSyncAccum = 0;
 
             function updatePhysics(dt) {
-                // 방향키(← ↑ ↓ →) 시점 회전 (목표각에 즉시 누적해 끊김 없이 부드럽게 회전)
+                // 방향키(← ↑ ↓ →) 및 화면 가장자리 시점 회전
                 const arrowRotSpeed = 2.8 * dt;
-                if (keys['ArrowLeft']) player.targetYaw += arrowRotSpeed;
-                if (keys['ArrowRight']) player.targetYaw -= arrowRotSpeed;
-                if (keys['ArrowUp']) player.targetPitch = Math.min(Math.PI / 2 - 0.02, player.targetPitch + arrowRotSpeed * 0.8);
-                if (keys['ArrowDown']) player.targetPitch = Math.max(-Math.PI / 2 + 0.02, player.targetPitch - arrowRotSpeed * 0.8);
-
-                // 매 프레임 초고속 스무딩으로 정지/이동 중 모두 끊김 없는 시점 회전 적용
-                const rotBlend = Math.min(1, dt * 42);
-                player.yaw += (player.targetYaw - player.yaw) * rotBlend;
-                player.pitch += (player.targetPitch - player.pitch) * rotBlend;
+                let keyRotX = 0;
+                let keyRotY = 0;
+                if (keys['ArrowLeft']) keyRotX += arrowRotSpeed;
+                if (keys['ArrowRight']) keyRotX -= arrowRotSpeed;
+                if (keys['ArrowUp']) keyRotY += arrowRotSpeed * 0.8;
+                if (keys['ArrowDown']) keyRotY -= arrowRotSpeed * 0.8;
+                if (document.pointerLockElement !== canvas) {
+                    if (edgeTurnDirX !== 0) keyRotX += edgeTurnDirX * 2.4 * dt;
+                    if (edgeTurnDirY !== 0) keyRotY += edgeTurnDirY * 1.8 * dt;
+                }
+                if (keyRotX !== 0 || keyRotY !== 0) {
+                    player.yaw += keyRotX;
+                    player.pitch = Math.max(-Math.PI / 2 + 0.02, Math.min(Math.PI / 2 - 0.02, player.pitch + keyRotY));
+                    player.targetYaw = player.yaw;
+                    player.targetPitch = player.pitch;
+                }
 
                 if (player.attackCooldown > 0) {
                     player.attackCooldown = Math.max(0, player.attackCooldown - dt);

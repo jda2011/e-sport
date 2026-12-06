@@ -255,13 +255,13 @@
         <!-- 상단 안내 배너 -->
         <div id="center-banner" class="hidden absolute top-20 left-1/2 -translate-x-1/2 bg-zinc-950/90 border-2 border-yellow-400 rounded-xl px-4 py-2 text-center shadow-2xl max-w-[90vw]">
             <div id="banner-title" class="text-xs sm:text-base font-black text-yellow-300"></div>
-            <div id="banner-sub" class="text-[11px] sm:text-xs text-zinc-200 mt-0.5"></div>
-        </div>
-
-        <!-- 좌하단 실시간 채팅 로그 -->
-        <div class="absolute bottom-28 left-3 w-72 sm:w-96 max-h-36 overflow-y-auto bg-zinc-950/65 rounded-lg p-2.5 text-xs space-y-1 pointer-events-auto" id="chat-log-box">
+        <!-- 좌하단 실시간 채팅 로그 (채팅창이 열렸을 때 전체 표시, 닫혀 있을 때는 숨김) -->
+        <div class="hidden absolute bottom-44 left-3 w-72 sm:w-96 max-h-36 overflow-y-auto bg-zinc-950/80 border border-zinc-700 rounded-lg p-2.5 text-xs space-y-1 pointer-events-auto" id="chat-log-box">
             <div class="text-zinc-200">[안내] 중앙 금블록의 발사기 버튼을 우클릭해 팀을 배정받으세요!</div>
         </div>
+
+        <!-- 채팅이 닫혀 있을 때 새 메시지를 한 줄로 보여주는 실시간 토스트 -->
+        <div id="chat-toast-single" class="hidden absolute bottom-28 left-3 max-w-[88vw] sm:max-w-md bg-zinc-950/85 border border-zinc-600/80 rounded-lg px-3 py-1.5 text-xs text-white truncate shadow-lg"></div>
 
         <!-- 하단 중앙 장소별 실시간 행동 가이드 + 체력/공기/방어력 + 9칸 핫바 -->
         <div class="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 max-w-full px-2">
@@ -2457,82 +2457,24 @@
 
             function addChatMessage(msg, colorClass = 'text-zinc-100') {
                 const box = document.getElementById('chat-log-box');
-                if (!box) return;
-                const line = document.createElement('div');
-                line.className = colorClass;
-                line.textContent = msg;
-                box.appendChild(line);
-                box.scrollTop = box.scrollHeight;
-            }
-
-            let bannerTimeout = null;
-            function showBanner(title, sub = '') {
-                const banner = document.getElementById('center-banner');
-                if (!banner) return;
-                document.getElementById('banner-title').textContent = title;
-                document.getElementById('banner-sub').textContent = sub;
-                banner.classList.remove('hidden');
-                if (bannerTimeout) clearTimeout(bannerTimeout);
-                bannerTimeout = setTimeout(() => banner.classList.add('hidden'), 3200);
-            }
-
-            function formatTime(sec) {
-                const s = Math.max(0, Math.ceil(sec));
-                const m = Math.floor(s / 60);
-                const r = s % 60;
-                return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-            }
-
-            function updateLocationGuide() {
-                const guideEl = document.getElementById('location-guide-bar');
-                if (!guideEl) return;
-
-                let msg = '';
-                if (player.isSpectator) {
-                    msg = '👻 관전 모드 — 자유롭게 이동하며 다른 플레이어의 결투를 관전하세요.';
-                } else if (gameState.phase === 'pvp') {
-                    if (isInWater()) {
-                        msg = '🌊 정글 강물 — Shift를 누르면 빠르게 헤엄치고, Space로 수면 위로 올라옵니다!';
-                    } else {
-                        msg = '⚔️ 122×122 정글 결투장 — 좌클릭 공격, 우클릭 활/물약 사용, Shift 방패 방어!';
-                    }
-                } else if (player.z <= PARKOUR_START_Z + 10 && player.z >= PARKOUR_START_Z - 90) {
-                    const courseLabel = player.activeCourse === 'easy' ? '쉬움 코스' :
-                                        player.activeCourse === 'hard' ? '어려움 코스' : '보통 코스';
-                    msg = `🏃 [${courseLabel}] 진행 중 — 끝까지 점프해 황금 발판을 밟으면 물병을 얻습니다! (R키: 복귀)`;
-                } else if (Math.hypot(player.x, player.z) <= 3.5) {
-                    if (!player.team && !player.devMode) {
-                        msg = '📍 중앙 배정 구역 — 발사기의 노란 버튼을 우클릭하여 팀을 배정받으세요!';
-                    } else {
-                        msg = '📍 중앙 금블록 구역 — 내 팀 색깔 구역으로 이동해 점프맵과 상점을 확인하세요.';
-                    }
-                } else {
-                    const tObj = ALL_TEAMS.find((t) => t.id === player.team);
-                    const nearShop = shopVillagers.some((v) => Math.hypot(player.x - v.group.position.x, player.z - v.group.position.z) <= 4.5);
-                    const nearPad = parkourTeleporters.some((tp) => Math.hypot(player.x - tp.x, player.z - tp.z) <= 2.4);
-
-                    if (nearShop) {
-                        if (gameState.phase === 'shop' || player.devMode) {
-                            msg = '🛒 상점 주민 앞 — 주민을 우클릭해 모은 물병으로 무기·갑옷·물약을 교환하세요!';
-                        } else {
-                            msg = '🛒 팀 상점 앞 — 1단계 점프맵 시간이 끝난 뒤(2단계 상점 시간) 주민과 거래할 수 있습니다!';
-                        }
-                    } else if (nearPad) {
-                        if (gameState.phase === 'parkour' || player.devMode) {
-                            msg = '🚀 점프맵 출발 발판 — 초록(쉬움) · 노랑(보통) · 빨강(어려움) 발판을 밟으면 이동합니다!';
-                        } else {
-                            msg = '🚀 점프맵 출발 발판 — 1단계 점프맵 시간이 시작되면 발판을 밟아 입장할 수 있습니다!';
-                        }
-                    } else if (tObj) {
-                        msg = `🏰 [${tObj.name} 구역] — 앞쪽 색깔 발판(점프맵) 또는 부스의 주민(상점) 쪽으로 이동해보세요!`;
-                    } else {
-                        msg = '📍 중앙 광장 — 중앙 금블록의 발사기 버튼을 우클릭하여 팀을 배정받으세요!';
-                    }
+                if (box) {
+                    const line = document.createElement('div');
+                    line.className = colorClass;
+                    line.textContent = msg;
+                    box.appendChild(line);
+                    box.scrollTop = box.scrollHeight;
                 }
 
-                if (guideEl.dataset.lastMsg !== msg) {
-                    guideEl.dataset.lastMsg = msg;
-                    guideEl.textContent = msg;
+                // 채팅창이 닫혀 있을 때는 새 메시지를 한 줄 토스트로 잠시 표시
+                const toastEl = document.getElementById('chat-toast-single');
+                if (toastEl && chatInputModal.classList.contains('hidden')) {
+                    toastEl.className = `absolute bottom-28 left-3 max-w-[88vw] sm:max-w-md bg-zinc-950/85 border border-zinc-600/80 rounded-lg px-3 py-1.5 text-xs truncate shadow-lg ${colorClass}`;
+                    toastEl.textContent = msg;
+                    toastEl.classList.remove('hidden');
+                    if (window._chatToastTimer) clearTimeout(window._chatToastTimer);
+                    window._chatToastTimer = setTimeout(() => {
+                        toastEl.classList.add('hidden');
+                    }, 4200);
                 }
             }
 
@@ -2862,6 +2804,8 @@
 
             function closeShopAndChatModals() {
                 chatInputModal.classList.add('hidden');
+                const chatBox = document.getElementById('chat-log-box');
+                if (chatBox) chatBox.classList.add('hidden');
                 shopModal.classList.add('hidden');
                 if (!deathModal.classList.contains('hidden') && gameState.phase !== 'pvp') {
                     respawnPlayer();
@@ -3421,6 +3365,13 @@
                         closeShopAndChatModals();
                     } else {
                         clearAllPressedKeys();
+                        const chatBox = document.getElementById('chat-log-box');
+                        const toastEl = document.getElementById('chat-toast-single');
+                        if (toastEl) toastEl.classList.add('hidden');
+                        if (chatBox) {
+                            chatBox.classList.remove('hidden');
+                            chatBox.scrollTop = chatBox.scrollHeight;
+                        }
                         chatInputModal.classList.remove('hidden');
                         chatInput.focus();
                         try { if (document.pointerLockElement) document.exitPointerLock(); } catch (err) {}
@@ -3493,6 +3444,13 @@
                 if (code === 'KeyZ') {
                     e.preventDefault();
                     clearAllPressedKeys();
+                    const chatBox = document.getElementById('chat-log-box');
+                    const toastEl = document.getElementById('chat-toast-single');
+                    if (toastEl) toastEl.classList.add('hidden');
+                    if (chatBox) {
+                        chatBox.classList.remove('hidden');
+                        chatBox.scrollTop = chatBox.scrollHeight;
+                    }
                     chatInputModal.classList.remove('hidden');
                     chatInput.focus();
                     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (err) {}
@@ -3624,20 +3582,32 @@
             let isMouseDragging = false;
             let lastDragX = 0;
             let lastDragY = 0;
+            let lastFreeMouseX = null;
+            let lastFreeMouseY = null;
 
-            // 단일 mousemove 리스너로 통합하여 이동 중 마우스 회전 1~2초 지연 버그 해결
-            window.addEventListener('mousemove', (e) => {
-                if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
-                if (document.pointerLockElement === canvas) {
-                    player.yaw -= (e.movementX || 0) * 0.0026;
-                    player.pitch -= (e.movementY || 0) * 0.0026;
-                } else if (isMouseDragging) {
-                    player.yaw -= (e.clientX - lastDragX) * 0.0055;
-                    player.pitch -= (e.clientY - lastDragY) * 0.0055;
-                    lastDragX = e.clientX;
-                    lastDragY = e.clientY;
-                } else {
+            // 포인터 잠금 + 비잠금 마우스 이동 모두 지원하여 이동키 입력 중에도 방향 전환 100% 즉시 반응
+            document.addEventListener('mousemove', (e) => {
+                if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) {
+                    lastFreeMouseX = null;
+                    lastFreeMouseY = null;
                     return;
+                }
+                if (document.pointerLockElement === canvas) {
+                    const mx = e.movementX || e.mozMovementX || e.webkitMovementX || 0;
+                    const my = e.movementY || e.mozMovementY || e.webkitMovementY || 0;
+                    player.yaw -= mx * 0.0028;
+                    player.pitch -= my * 0.0028;
+                    lastFreeMouseX = null;
+                    lastFreeMouseY = null;
+                } else {
+                    if (lastFreeMouseX !== null && lastFreeMouseY !== null) {
+                        const dx = e.clientX - lastFreeMouseX;
+                        const dy = e.clientY - lastFreeMouseY;
+                        player.yaw -= dx * 0.0042;
+                        player.pitch -= dy * 0.0042;
+                    }
+                    lastFreeMouseX = e.clientX;
+                    lastFreeMouseY = e.clientY;
                 }
                 const maxPitch = Math.PI / 2 - 0.02;
                 player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch));
@@ -3775,6 +3745,13 @@
                 if (keys['KeyS']) forwardInput -= 1;
                 if (keys['KeyD']) rightInput += 1;
                 if (keys['KeyA']) rightInput -= 1;
+
+                // 노트북 트랙패드 팜 리젝션 대비 방향키(화살표)로도 이동 중 동시 시점 회전 지원
+                const turnSpeed = 2.4;
+                if (keys['ArrowLeft']) player.yaw += turnSpeed * dt;
+                if (keys['ArrowRight']) player.yaw -= turnSpeed * dt;
+                if (keys['ArrowUp']) player.pitch = Math.min(Math.PI / 2 - 0.02, player.pitch + turnSpeed * 0.8 * dt);
+                if (keys['ArrowDown']) player.pitch = Math.max(-Math.PI / 2 + 0.02, player.pitch - turnSpeed * 0.8 * dt);
 
                 const sinY = Math.sin(player.yaw);
                 const cosY = Math.cos(player.yaw);

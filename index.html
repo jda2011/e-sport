@@ -3354,11 +3354,762 @@
                     }
                 }
             });
-// ... existing code ... -->
+
+            window.addEventListener('blur', () => {
+                clearAllPressedKeys();
+                player.isSprinting = false;
+            });
+
+            // Shift+Z 채팅 열기 / 닫기 토글 및 단축키 처리
+            document.addEventListener('keydown', (e) => {
+                if (!titleScreen.classList.contains('hidden')) return;
+                const code = normalizeKeyCode(e);
+
+                if (e.shiftKey && code === 'KeyZ') {
+                    e.preventDefault();
+                    if (isTypingOrModalOpen()) {
+                        closeShopAndChatModals();
+                    } else {
+                        clearAllPressedKeys();
+                        const toastEl = document.getElementById('chat-toast-single');
+                        if (toastEl) toastEl.classList.add('hidden');
+                        const chatBox = document.getElementById('chat-log-box');
+                        if (chatBox) {
+                            chatBox.classList.remove('hidden');
+                            chatBox.scrollTop = chatBox.scrollHeight;
+                        }
+                        chatInputModal.classList.remove('hidden');
+                        chatInput.focus();
+                        try { if (document.pointerLockElement) document.exitPointerLock(); } catch (err) {}
+                    }
+                    return;
+                }
+
+                if (e.key === 'Escape' && isTypingOrModalOpen()) {
+                    e.preventDefault();
+                    closeShopAndChatModals();
+                    return;
+                }
+
+                if (e.ctrlKey && e.shiftKey && code === 'KeyV') {
+                    e.preventDefault();
+                    if (!player.devMode) return;
+                    player.isInvisible = !player.isInvisible;
+                    playGameSound('plate');
+                    showBanner(
+                        player.isInvisible ? '👻 투명화 ON' : '👁️ 투명화 OFF',
+                        player.isInvisible ? '상점 주민과 상대 시야에서 숨겨집니다.' : '다시 일반 시야에 보입니다.'
+                    );
+                    return;
+                }
+
+                if (isTypingOrModalOpen()) return;
+
+                if (code === 'Enter') {
+                    e.preventDefault();
+                    if (e.shiftKey) {
+                        if (!player.devMode) return;
+                        player.devHideLifeBar = !player.devHideLifeBar;
+                        player.hp = player.maxHp;
+                        player.isDead = false;
+                        updateHUD();
+                        playGameSound('clear');
+                        return;
+                    }
+
+                    const held = player.hotbar[player.selectedSlot];
+                    if (held && held.type === 'shield') {
+                        player.shieldItem = held;
+                        player.hotbar[player.selectedSlot] = null;
+                        player.hasShield = true;
+                        if (keys['ShiftLeft'] || keys['ShiftRight']) player.shieldBlocking = true;
+                        refreshHeldItemVisuals();
+                        updateHUD();
+                        playGameSound('buy');
+                        showBanner('🛡️ 방패를 왼손에 착용했습니다!', 'Shift 키를 누르면 방어 · 다시 Enter를 누르면 핫바로 넣습니다.');
+                    } else if (player.hasShield) {
+                        const targetIdx = held === null ? player.selectedSlot : player.hotbar.findIndex((h) => h === null);
+                        if (targetIdx === -1) {
+                            showBanner('⚠️ 핫바에 빈 칸이 없어 방패를 넣을 수 없습니다!');
+                            return;
+                        }
+                        player.hotbar[targetIdx] = player.shieldItem || { id: 'shield', name: '전투 방패', icon: 'shield', type: 'shield', count: 1 };
+                        player.shieldItem = null;
+                        player.hasShield = false;
+                        player.shieldBlocking = false;
+                        refreshHeldItemVisuals();
+                        updateHUD();
+                        playGameSound('plate');
+                        showBanner('🎒 방패를 핫바에 넣었습니다!');
+                    }
+                    return;
+                }
+
+                if (code === 'KeyU') {
+                    e.preventDefault();
+                    resetWholeGame();
+                    return;
+                }
+
+                if (code === 'KeyR') {
+                    e.preventDefault();
+                    if (player.isSpectator) {
+                        if (gameState.phase === 'pvp') {
+                            showBanner('👻 PvP 결전 중에는 관전 모드만 유지됩니다.');
+                        } else {
+                            respawnPlayer();
+                            showBanner('🔄 관전을 종료하고 스폰으로 복귀했습니다!');
+                        }
+                        return;
+                    }
+                    if (gameState.phase === 'pvp') {
+                        const teamObj = ALL_TEAMS.find((t) => t.id === player.team);
+                        const sx = teamObj ? teamObj.pvpX : 0;
+                        const sz = teamObj ? PVP_CENTER_Z + teamObj.pvpDz : PVP_CENTER_Z - 18;
+                        teleportPlayer(sx, 1.65, sz, 0);
+                        showBanner('🔄 PvP 팀 진영 위치로 복귀했습니다!');
+                    } else {
+                        player.activeCourse = null;
+                        const tObj = ALL_TEAMS.find((t) => t.id === player.team);
+                        teleportPlayer(tObj ? tObj.spawnX : 0, 1.65, tObj ? tObj.spawnZ : 4, 0);
+                        showBanner('🔄 내 팀 스폰 구역으로 복귀했습니다!');
+                    }
+                    player.voidDamageTimer = 0;
+                    playGameSound('plate');
+                    return;
+                }
+
+                if (code === 'F4') {
+                    e.preventDefault();
+                    player.cameraMode = (player.cameraMode + 1) % 3;
+                    const modeNames = ['1인칭 시점', '3인칭 시점 (뒷모습)', '2인칭 시점 (정면)'];
+                    showBanner(`🎥 ${modeNames[player.cameraMode]}`);
+                    return;
+                }
+
+                if (code === 'KeyG' && player.devMode) {
+                    e.preventDefault();
+                    if (gameState.phase === 'lobby') {
+                        startMatch();
+                        teleportPlayer(-12, 1.65, PARKOUR_START_Z + 1, 0);
+                    } else if (gameState.phase === 'parkour') {
+                        enterShopPhase(true);
+                    } else if (gameState.phase === 'shop') {
+                        enterPvPPhase(true);
+                    } else {
+                        finishPvPAndComputeRankings(true);
+                    }
+                    return;
+                }
+
+                if (code && code.startsWith('Digit')) {
+                    const num = parseInt(code.replace('Digit', ''), 10);
+                    if (num >= 1 && num <= 9) {
+                        player.selectedSlot = num - 1;
+                        refreshHeldItemVisuals();
+                        updateHUD();
+                    }
+                }
+
+                if (code === 'KeyW' && !e.repeat) {
+                    const now = performance.now();
+                    if (now - player.lastWTapTime < 280) {
+                        player.isSprinting = true;
+                    }
+                    player.lastWTapTime = now;
+                }
+                if (code === 'ControlLeft' || code === 'ControlRight') {
+                    player.isSprinting = true;
+                }
+
+                if (code === 'Space') {
+                    e.preventDefault();
+                    if (!e.repeat && player.devMode && !player.isSpectator) {
+                        const now = performance.now();
+                        if (now - player.lastSpaceTapTime < 300) {
+                            player.flyMode = !player.flyMode;
+                            player.vy = 0;
+                            updateHUD();
+                            showBanner(player.flyMode ? '🕊️ 비행 모드 ON' : '🚶 비행 모드 OFF');
+                        }
+                        player.lastSpaceTapTime = now;
+                    }
+                    if (!player.flyMode) {
+                        player.jumpBufferTimer = 0.2;
+                        const groundCheck = checkAABBCollision(player.x, player.y - 0.22, player.z);
+                        if (player.onGround || player.coyoteTimer > 0 || (groundCheck && player.vy <= 0.1)) {
+                            player.vy = 8.5;
+                            player.onGround = false;
+                            player.coyoteTimer = 0;
+                            player.jumpBufferTimer = 0;
+                            playGameSound('jump');
+                        }
+                    }
+                }
+
+                if (code === 'ShiftLeft' || code === 'ShiftRight') {
+                    if (player.hasShield) {
+                        player.shieldBlocking = true;
+                    }
+                }
+
+                if (code) keys[code] = true;
+            });
+
+            document.addEventListener('keyup', (e) => {
+                const code = normalizeKeyCode(e);
+                if (code) keys[code] = false;
+                if (code === 'KeyW') {
+                    player.isSprinting = false;
+                }
+                if (code === 'ShiftLeft' || code === 'ShiftRight') {
+                    player.shieldBlocking = false;
+                }
+            });
+
+            // 이동키 조작 중 마우스/트랙패드 회전 지연 없는 통합 시점 회전 처리
+            let lastMouseClientX = null;
+            let lastMouseClientY = null;
+
+            function applyCameraLookDelta(dx, dy, sens) {
+                if (!dx && !dy) return;
+                player.yaw -= dx * sens;
+                player.pitch -= dy * sens;
+                const maxPitch = Math.PI / 2 - 0.02;
+                player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch));
+                syncCameraImmediate();
+            }
+
+            window.addEventListener('mousemove', (e) => {
+                if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) {
+                    lastMouseClientX = null;
+                    lastMouseClientY = null;
+                    return;
+                }
+                if (document.pointerLockElement === canvas) {
+                    applyCameraLookDelta(e.movementX || 0, e.movementY || 0, 0.0028);
+                    lastMouseClientX = null;
+                    lastMouseClientY = null;
+                } else {
+                    if (lastMouseClientX !== null && lastMouseClientY !== null) {
+                        const dx = e.clientX - lastMouseClientX;
+                        const dy = e.clientY - lastMouseClientY;
+                        applyCameraLookDelta(dx, dy, 0.0042);
+                    }
+                    lastMouseClientX = e.clientX;
+                    lastMouseClientY = e.clientY;
+                }
+            }, { passive: true });
+
+            window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            window.addEventListener('wheel', (e) => {
+                if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen()) return;
+                const dir = e.deltaY > 0 ? 1 : -1;
+                player.selectedSlot = (player.selectedSlot + dir + 9) % 9;
+                refreshHeldItemVisuals();
+                updateHUD();
+            }, { passive: true });
+
             window.addEventListener('mousedown', (e) => {
                 if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
                 canvas.style.cursor = 'none';
 
                 if (document.pointerLockElement !== canvas) {
-                    isMouseDragging = true;
-// ... existing code ... -->
+                    try {
+                        const lp = canvas.requestPointerLock();
+                        if (lp && typeof lp.catch === 'function') lp.catch(() => {});
+                    } catch (err) {}
+                }
+
+                if (e.button === 0) {
+                    performPrimaryAttack();
+                    return;
+                }
+
+                if (e.button === 2) {
+                    performSecondaryInteract();
+                }
+            });
+
+            // =========================================================================
+            // 5. 장소별 실시간 행동 가이드 · 물리 업데이트 · 60fps 렌더 루프
+            // =========================================================================
+            let lastGuideText = '';
+            function updateLocationGuide() {
+                const guideEl = document.getElementById('location-guide-bar');
+                if (!guideEl) return;
+
+                let msg = '';
+                const distFromCenter = Math.hypot(player.x, player.z);
+                const nearVillager = shopVillagers.some((v) => Math.hypot(player.x - v.group.position.x, player.z - v.group.position.z) <= 4.5);
+                const nearPad = parkourTeleporters.find((tp) => Math.hypot(player.x - tp.x, player.z - tp.z) <= 2.4);
+
+                if (player.isSpectator) {
+                    msg = '👻 관전 모드 — 자유 비행(WASD + Space/Shift)으로 결투장 상황을 지켜볼 수 있습니다.';
+                } else if (gameState.phase === 'pvp' || Math.abs(player.z - PVP_CENTER_Z) <= PVP_HALF_SIZE + 5) {
+                    if (isInWater()) {
+                        msg = '🌊 정글 강물 — Shift + 시선 방향으로 빠르게 잠수·헤엄칠 수 있습니다. 공기 방울에 주의하세요!';
+                    } else {
+                        msg = '⚔️ 122×122 정글 결투장 — 좌클릭으로 공격, 우클릭으로 활/물약 사용, R키로 팀 진영 복귀!';
+                    }
+                } else if (player.activeCourse || (player.z <= PARKOUR_START_Z + 10 && player.z >= PARKOUR_START_Z - 90)) {
+                    const courseLabel = player.activeCourse === 'easy' ? '쉬움 코스 (일반 물병 2개)' :
+                                        player.activeCourse === 'hard' ? '어려움 코스 (황금 물병 3개)' : '보통 코스 (일반 3 + 황금 1)';
+                    msg = `🏃 점프맵 [${courseLabel}] — 끝의 황금 발판을 밟아 물병을 획득하세요! (R키: 팀 복귀)`;
+                } else if (nearVillager) {
+                    msg = '🛒 팀 상점 주민 앞 — 주민을 우클릭해 모은 물병으로 무기·갑옷·방패·활을 교환하세요!';
+                } else if (nearPad) {
+                    msg = `🚀 [${nearPad.label}] 발판 앞 — 발판 위로 걸어가면 전용 점프맵 코스로 즉시 이동합니다!`;
+                } else if (!player.team && distFromCenter <= 4.5) {
+                    msg = '📍 중앙 배정 구역 — 발사기의 노란 버튼을 우클릭하여 5개 팀 중 한 곳에 배정받으세요!';
+                } else if (player.team) {
+                    const tObj = ALL_TEAMS.find((t) => t.id === player.team);
+                    const tName = tObj ? tObj.name : '내 팀';
+                    if (gameState.phase === 'lobby') {
+                        msg = `🚩 [${tName} 구역] — 앞쪽 점프맵 발판 3종과 상점 위치를 미리 둘러보며 라운드 시작을 기다리세요!`;
+                    } else if (gameState.phase === 'parkour') {
+                        msg = `🏃 [${tName} 구역] — 초록(쉬움)·노랑(보통)·빨강(어려움) 점프맵 발판을 밟아 물병을 모으세요!`;
+                    } else {
+                        msg = `🛒 [${tName} 구역] — 상점 주민을 우클릭해 장비를 정비하고 결투를 준비하세요!`;
+                    }
+                } else {
+                    msg = '📍 중앙 광장 — 중앙 발사기의 노란 버튼을 우클릭해 팀을 배정받으세요!';
+                }
+
+                if (msg !== lastGuideText) {
+                    lastGuideText = msg;
+                    guideEl.textContent = msg;
+                }
+            }
+
+            let lastFrameTime = performance.now();
+            let hudSyncAccum = 0;
+            let netSyncAccum = 0;
+
+            function updatePhysics(dt) {
+                // 방향키(← ↑ ↓ →) 보조 시점 회전 지원
+                const arrowRotSpeed = 2.4 * dt;
+                if (keys['ArrowLeft']) player.yaw += arrowRotSpeed;
+                if (keys['ArrowRight']) player.yaw -= arrowRotSpeed;
+                if (keys['ArrowUp']) player.pitch = Math.min(Math.PI / 2 - 0.02, player.pitch + arrowRotSpeed * 0.75);
+                if (keys['ArrowDown']) player.pitch = Math.max(-Math.PI / 2 + 0.02, player.pitch - arrowRotSpeed * 0.75);
+
+                if (player.attackCooldown > 0) {
+                    player.attackCooldown = Math.max(0, player.attackCooldown - dt);
+                }
+
+                if (gameState.phase !== 'lobby' && gameState.timeLeft > 0) {
+                    gameState.timeLeft -= dt;
+                    if (gameState.timeLeft <= 0) {
+                        if (gameState.phase === 'parkour') enterShopPhase();
+                        else if (gameState.phase === 'shop') enterPvPPhase();
+                        else if (gameState.phase === 'pvp') finishPvPAndComputeRankings();
+                    }
+                }
+
+                if (player.isDead) return;
+
+                if (player.hp < player.maxHp && !player.isSpectator) {
+                    player.regenTimer += dt;
+                    if (player.regenTimer >= 5.0) {
+                        player.regenTimer = 0;
+                        player.hp = Math.min(player.maxHp, player.hp + 1);
+                        updateHUD();
+                    }
+                } else {
+                    player.regenTimer = 0;
+                }
+
+                if (isHeadUnderwater() && !player.flyMode && !player.isSpectator) {
+                    if (player.air > 0) {
+                        player.airDrainTimer += dt;
+                        if (player.airDrainTimer >= 1.1) {
+                            player.airDrainTimer = 0;
+                            player.air = Math.max(0, player.air - 1);
+                            updateHUD();
+                        }
+                    } else {
+                        player.drownDamageTimer += dt;
+                        if (player.drownDamageTimer >= 1.0) {
+                            player.drownDamageTimer = 0;
+                            triggerDamageEffect(2, '물속에서 산소가 부족해 익사했습니다!');
+                            if (player.isDead) return;
+                        }
+                    }
+                } else {
+                    if (player.air < player.maxAir) {
+                        player.air = player.maxAir;
+                        updateHUD();
+                    }
+                    player.airDrainTimer = 0;
+                    player.drownDamageTimer = 0;
+                }
+
+                const groundBlock = checkAABBCollision(player.x, player.y - 0.16, player.z);
+                const wasOnGround = player.onGround;
+                player.onGround = !!groundBlock && player.vy <= 0.05;
+                const isSneaking = (keys['ShiftLeft'] || keys['ShiftRight']) && !player.flyMode;
+
+                if (player.onGround) {
+                    if (!wasOnGround) {
+                        const fallDist = player.fallStartY - player.y;
+                        if (groundBlock.matKey === 'slime' && !isSneaking) {
+                            player.vy = 13.8;
+                            player.onGround = false;
+                            player.fallStartY = player.y;
+                            playGameSound('slime');
+                        } else if (fallDist >= 3.0 && !player.flyMode && !isInWater()) {
+                            // 추락 데미지: 3칸당 1.5칸(3 HP)
+                            const fallDamage = Math.floor(fallDist / 3) * 3;
+                            if (fallDamage > 0) {
+                                triggerDamageEffect(fallDamage, `높은 곳에서 추락했습니다! (-${(fallDamage / 2).toFixed(1)}❤️)`);
+                                if (player.isDead) return;
+                            }
+                        }
+                    }
+                    player.coyoteTimer = 0.2;
+                    player.fallStartY = player.y;
+                    if (player.jumpBufferTimer > 0 && !player.flyMode) {
+                        player.vy = 8.5;
+                        player.onGround = false;
+                        player.jumpBufferTimer = 0;
+                        playGameSound('jump');
+                    }
+                } else {
+                    player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+                    if (player.vy > 0) player.fallStartY = Math.max(player.fallStartY, player.y);
+                }
+                player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+
+                let forwardInput = 0;
+                let rightInput = 0;
+                if (keys['KeyW']) forwardInput += 1;
+                if (keys['KeyS']) forwardInput -= 1;
+                if (keys['KeyD']) rightInput += 1;
+                if (keys['KeyA']) rightInput -= 1;
+
+                const sinY = Math.sin(player.yaw);
+                const cosY = Math.cos(player.yaw);
+                let moveX = -sinY * forwardInput + cosY * rightInput;
+                let moveZ = -cosY * forwardInput - sinY * rightInput;
+                const len = Math.hypot(moveX, moveZ);
+                if (len > 1) {
+                    moveX /= len;
+                    moveZ /= len;
+                }
+
+                const inWaterNow = isInWater();
+                const isIce = groundBlock && groundBlock.matKey === 'ice';
+                const isRunning = (player.isSprinting || keys['ControlLeft'] || keys['ControlRight']) && forwardInput > 0.1 && !isSneaking;
+                const speed = player.flyMode ? 14.0 :
+                              inWaterNow ? (isSneaking ? 7.8 : 2.3) :
+                              isSneaking ? 2.4 :
+                              isRunning ? 10.0 : 5.0;
+
+                if (isIce && player.onGround) {
+                    player.vx = player.vx * 0.94 + moveX * speed * 0.12;
+                    player.vz = player.vz * 0.94 + moveZ * speed * 0.12;
+                } else {
+                    player.vx = moveX * speed;
+                    player.vz = moveZ * speed;
+                }
+
+                if (player.flyMode) {
+                    let flyY = 0;
+                    if (keys['Space']) flyY += 1;
+                    if (keys['ShiftLeft'] || keys['ShiftRight']) flyY -= 1;
+                    player.vy = flyY * 9.5;
+                } else if (isClimbingLadder()) {
+                    if (keys['KeyW'] || keys['Space']) player.vy = 4.6;
+                    else if (keys['KeyS']) player.vy = -4.2;
+                    else player.vy = 0;
+                    player.fallStartY = player.y;
+                } else if (inWaterNow) {
+                    if (keys['Space']) player.vy = isSneaking ? 6.2 : 4.2;
+                    else if (isSneaking && len < 0.05) player.vy = -3.8;
+                    else if (isSneaking && len >= 0.05) player.vy = Math.sin(player.pitch) * 6.5;
+                    else if (len >= 0.05 && Math.abs(player.pitch) > 0.12) player.vy = Math.sin(player.pitch) * 3.2;
+                    else player.vy = Math.max(-2.2, player.vy - 9.0 * dt);
+                    player.fallStartY = player.y;
+                } else {
+                    player.vy -= 24.0 * dt;
+                }
+
+                const maxStepHeight = 0.62;
+                const nextX = player.x + player.vx * dt;
+                const hitX = checkAABBCollision(nextX, player.y + 0.05, player.z);
+                if (!hitX) {
+                    player.x = nextX;
+                } else {
+                    const stepUpY = hitX.box.maxY + 0.005;
+                    if (stepUpY - player.y <= maxStepHeight && !checkAABBCollision(nextX, stepUpY, player.z)) {
+                        player.x = nextX;
+                        player.y = stepUpY;
+                    } else {
+                        player.vx = 0;
+                    }
+                }
+
+                const nextZ = player.z + player.vz * dt;
+                const hitZ = checkAABBCollision(player.x, player.y + 0.05, nextZ);
+                if (!hitZ) {
+                    player.z = nextZ;
+                } else {
+                    const stepUpY = hitZ.box.maxY + 0.005;
+                    if (stepUpY - player.y <= maxStepHeight && !checkAABBCollision(player.x, stepUpY, nextZ)) {
+                        player.z = nextZ;
+                        player.y = stepUpY;
+                    } else {
+                        player.vz = 0;
+                    }
+                }
+
+                const nextY = player.y + player.vy * dt;
+                const hitY = checkAABBCollision(player.x, nextY, player.z);
+                if (!hitY) {
+                    player.y = nextY;
+                } else {
+                    if (player.vy < 0) {
+                        player.y = hitY.box.maxY;
+                    } else if (player.vy > 0) {
+                        player.y = hitY.box.minY - (isSneaking ? 1.50 : 1.75) - 0.001;
+                    }
+                    player.vy = 0;
+                }
+
+                if (player.z <= PARKOUR_START_Z + 5 && player.z >= PARKOUR_START_Z - 75) {
+                    if (player.x < -6) player.activeCourse = 'easy';
+                    else if (player.x > 6) player.activeCourse = 'hard';
+                    else player.activeCourse = 'medium';
+                } else {
+                    player.activeCourse = null;
+                }
+
+                if (player.isSpectator && gameState.phase === 'pvp') {
+                    player.x = Math.max(-PVP_HALF_SIZE + 1, Math.min(PVP_HALF_SIZE - 1, player.x));
+                    player.z = Math.max(PVP_CENTER_Z - PVP_HALF_SIZE + 1, Math.min(PVP_CENTER_Z + PVP_HALF_SIZE - 1, player.z));
+                    player.y = Math.max(1.5, Math.min(45, player.y));
+                }
+
+                const voidThresholdY = player.activeCourse ? -2.5 : -3.0;
+                if (player.y < voidThresholdY && !player.flyMode && !player.isSpectator && !inWaterNow) {
+                    player.voidDamageTimer += dt;
+                    if (player.voidDamageTimer >= 2.0) {
+                        player.voidDamageTimer = 0;
+                        triggerDamageEffect(2, '점프맵 아래로 추락했습니다!');
+                        if (player.isDead) return;
+                    }
+                } else {
+                    player.voidDamageTimer = 0;
+                }
+
+                checkPressurePlates();
+            }
+
+            function animate(now) {
+                requestAnimationFrame(animate);
+                const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+                lastFrameTime = now;
+
+                if (!titleScreen.classList.contains('hidden')) {
+                    if (renderer) renderer.render(scene, camera);
+                    return;
+                }
+
+                updatePhysics(dt);
+                updateArrows(dt);
+
+                // 다른 플레이어 60fps 위치/시선 부드러운 보간 및 팔다리 애니메이션
+                const lerpFactor = Math.min(1, dt * 18);
+                remoteAvatarMeshes.forEach((entry) => {
+                    if (!entry.group.visible) return;
+                    entry.group.position.lerp(entry.targetPos, lerpFactor);
+                    let diffYaw = entry.targetYaw - entry.group.rotation.y;
+                    while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+                    while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+                    entry.group.rotation.y += diffYaw * lerpFactor;
+
+                    if (entry.swing > 0) entry.swing = Math.max(0, entry.swing - dt * 5.2);
+                    const rSwing = entry.swing * 1.15;
+                    const rWave = entry.speed > 0.25 ? Math.sin(now * 0.012) * 0.55 : 0;
+                    const rud = entry.group.userData;
+                    rud.leftLeg.rotation.x = rWave;
+                    rud.rightLeg.rotation.x = -rWave;
+                    rud.rightArmPivot.rotation.x = rWave + rSwing;
+                    if (!rud.thirdPersonShield.visible || rud.leftArmPivot.rotation.x < 0.5) {
+                        rud.leftArmPivot.rotation.x = -rWave;
+                    }
+                });
+
+                shopVillagers.forEach((v) => {
+                    const dx = player.x - v.group.position.x;
+                    const dz = player.z - v.group.position.z;
+                    const dist = Math.hypot(dx, dz);
+                    if (!player.isInvisible && player.team === v.teamId && dist <= 16.0 && !player.isDead) {
+                        v.group.rotation.y = Math.atan2(dx, dz);
+                    } else {
+                        v.group.rotation.y = v.defaultYaw;
+                    }
+                });
+
+                if (player.swingProgress > 0) {
+                    player.swingProgress = Math.max(0, player.swingProgress - dt * 5.2);
+                }
+                const swingAngle = player.swingProgress * 1.15;
+                const walkSpeed = Math.hypot(player.vx, player.vz);
+                const walkWave = walkSpeed > 0.2 ? Math.sin(now * 0.012) * 0.55 : 0;
+
+                fpArm.rotation.x = 0.25 - swingAngle;
+                fpItemHolder.rotation.x = 0.35 - swingAngle;
+                if (player.shieldBlocking) {
+                    fpShieldMesh.position.set(-0.10, -0.18, -0.48);
+                    fpShieldMesh.rotation.set(0.02, 0.04, 0);
+                } else {
+                    fpShieldMesh.position.set(-0.68, -0.44, -0.52);
+                    fpShieldMesh.rotation.set(0.08, 0.42, 0.05);
+                }
+
+                const isSneaking = (keys['ShiftLeft'] || keys['ShiftRight']) && !player.flyMode;
+                player.shieldBlocking = player.hasShield && (keys['ShiftLeft'] || keys['ShiftRight']);
+                myAvatar.position.set(player.x, player.y, player.z);
+                myAvatar.rotation.y = player.yaw;
+                const ud = myAvatar.userData;
+
+                if (isSneaking) {
+                    ud.torso.position.set(0, 0.86, -0.06);
+                    ud.torso.rotation.x = -0.42;
+                    ud.head.position.set(0, 1.32, -0.16);
+                    ud.head.rotation.x = -0.12;
+                    ud.leftLeg.position.set(-0.13, 0.30, 0.08);
+                    ud.rightLeg.position.set(0.13, 0.30, 0.08);
+                    ud.leftLeg.rotation.x = walkWave * 0.6 + 0.18;
+                    ud.rightLeg.rotation.x = -walkWave * 0.6 + 0.18;
+                    ud.rightArmPivot.position.set(0.36, 1.14, -0.10);
+                    ud.leftArmPivot.position.set(-0.36, 1.14, -0.10);
+                } else {
+                    ud.torso.position.set(0, 0.99, 0);
+                    ud.torso.rotation.x = 0;
+                    ud.head.position.set(0, 1.50, 0);
+                    ud.head.rotation.x = 0;
+                    ud.leftLeg.position.set(-0.13, 0.33, 0);
+                    ud.rightLeg.position.set(0.13, 0.33, 0);
+                    ud.leftLeg.rotation.x = walkWave;
+                    ud.rightLeg.rotation.x = -walkWave;
+                    ud.rightArmPivot.position.set(0.36, 1.28, 0);
+                    ud.leftArmPivot.position.set(-0.36, 1.28, 0);
+                }
+
+                const held = player.hotbar[player.selectedSlot];
+                if (held && held.type === 'bow') {
+                    ud.rightArmPivot.rotation.x = Math.PI / 2 - player.pitch;
+                    ud.leftArmPivot.rotation.x = Math.PI / 2 - player.pitch;
+                    ud.leftArmPivot.rotation.y = -0.35;
+                } else {
+                    ud.rightArmPivot.rotation.x = walkWave + swingAngle;
+                    if (player.shieldBlocking) {
+                        ud.leftArmPivot.rotation.x = 1.35;
+                        ud.leftArmPivot.rotation.y = -0.52;
+                        ud.thirdPersonShield.position.set(0.05, -0.42, -0.30);
+                        ud.thirdPersonShield.rotation.set(-1.35, 0.0, 0.52);
+                    } else {
+                        ud.leftArmPivot.rotation.x = -walkWave;
+                        ud.leftArmPivot.rotation.y = 0;
+                        ud.thirdPersonShield.position.set(-0.10, -0.44, -0.22);
+                        ud.thirdPersonShield.rotation.set(0, -Math.PI / 2, 0);
+                    }
+                }
+
+                const eyeHeight = isSneaking ? 1.42 : 1.62;
+                const hideAvatar = player.isSpectator || player.isInvisible;
+                if (player.cameraMode === 0) {
+                    myAvatar.visible = false;
+                    fpHandGroup.visible = !hideAvatar;
+                    camera.position.set(player.x, player.y + eyeHeight, player.z);
+                    camera.rotation.y = player.yaw;
+                    camera.rotation.x = player.pitch;
+                } else if (player.cameraMode === 1) {
+                    myAvatar.visible = !hideAvatar;
+                    fpHandGroup.visible = false;
+                    const pivotY = player.y + 1.45;
+                    const camDist = 3.8;
+                    const cosP = Math.cos(player.pitch);
+                    const sinP = Math.sin(player.pitch);
+                    const offsetX = Math.sin(player.yaw) * cosP * camDist;
+                    const offsetY = -sinP * camDist;
+                    const offsetZ = Math.cos(player.yaw) * cosP * camDist;
+                    camera.position.set(player.x + offsetX, Math.max(0.65, pivotY + offsetY), player.z + offsetZ);
+                    camera.lookAt(player.x, pivotY, player.z);
+                } else {
+                    myAvatar.visible = !hideAvatar;
+                    fpHandGroup.visible = false;
+                    const pivotY = player.y + 1.45;
+                    const camDist = 3.4;
+                    const cosP = Math.cos(player.pitch);
+                    const sinP = Math.sin(player.pitch);
+                    const offsetX = -Math.sin(player.yaw) * cosP * camDist;
+                    const offsetY = sinP * camDist;
+                    const offsetZ = -Math.cos(player.yaw) * cosP * camDist;
+                    camera.position.set(player.x + offsetX, Math.max(0.65, pivotY + offsetY), player.z + offsetZ);
+                    camera.lookAt(player.x, pivotY, player.z);
+                }
+
+                netSyncAccum += dt;
+                if (netSyncAccum >= 0.033) {
+                    netSyncAccum = 0;
+                    if (window.MultiplayerBridge) {
+                        const heldItemNow = player.hotbar[player.selectedSlot];
+                        window.MultiplayerBridge.pushState({
+                            name: player.name,
+                            team: player.team,
+                            devMode: player.devMode,
+                            isInvisible: player.isInvisible,
+                            isDead: player.isDead,
+                            isSpectator: player.isSpectator,
+                            hasShield: player.hasShield,
+                            shieldBlocking: player.shieldBlocking,
+                            heldId: heldItemNow ? heldItemNow.id : null,
+                            speed: Number(walkSpeed.toFixed(2)),
+                            swing: Number(player.swingProgress.toFixed(2)),
+                            x: Number(player.x.toFixed(2)),
+                            y: Number(player.y.toFixed(2)),
+                            z: Number(player.z.toFixed(2)),
+                            yaw: Number(player.yaw.toFixed(3))
+                        });
+                    }
+                }
+
+                hudSyncAccum += dt;
+                if (hudSyncAccum >= 0.22) {
+                    hudSyncAccum = 0;
+                    updateHUD();
+                    updateLocationGuide();
+                }
+
+                if (renderer) renderer.render(scene, camera);
+            }
+
+            function handleViewportResize() {
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+                if (renderer) renderer.setSize(w, h);
+            }
+
+            window.addEventListener('resize', handleViewportResize);
+            window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
+
+            updateHUD();
+            updateLocationGuide();
+            requestAnimationFrame(animate);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startThreeEngine);
+        } else {
+            startThreeEngine();
+        }
+    </script>
+</body>
+</html>

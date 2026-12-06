@@ -167,14 +167,13 @@
             <div class="space-y-1.5">
                 <div class="inline-flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold">
                     <span>웹 3D 점프맵 &amp; 팀 결투</span>
-                    <span id="device-mode-badge" class="text-sky-300">💻 PC/노트북 자동 맞춤</span>
-                    <span id="mp-status-badge" class="text-emerald-300">● 멀티플레이 준비됨</span>
+                    <span id="mp-status-badge" class="text-emerald-300">● 서버 준비됨</span>
                 </div>
                 <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-yellow-300" style="font-size:26px; font-weight:900; color:#fde047; margin:8px 0;">
                     점프! 준비! 결투!<br>게임으로 보는 물낭비
                 </h1>
                 <p class="text-xs sm:text-sm text-zinc-300" style="font-size:13px; color:#d4d4d8;">
-                    총 정원 11명 (파랑·초록·노랑·빨강·보라 5팀 × 최대 2명 + 개발자 1명)
+                    파랑 · 초록 · 노랑 · 빨강 · 보라 5팀 대항전 (팀당 최대 2명)
                 </p>
             </div>
 
@@ -206,36 +205,33 @@
 
             <button id="start-game-btn" type="button" class="mc-btn-green w-full py-3.5 rounded-xl text-base sm:text-lg font-black tracking-wide"
                 style="width:100%; padding:14px; border-radius:12px; font-size:17px; font-weight:900; margin-top:14px; cursor:pointer;">
-                멀티플레이 (서버 접속하기)
-            </button>
-
-            <div class="bg-zinc-900/80 border border-zinc-700 rounded-lg p-3 text-left text-[11px] text-zinc-300 space-y-1"
-                style="background:rgba(9,9,11,0.85); border:1px solid #3f3f46; border-radius:8px; padding:10px; text-align:left; font-size:11px; color:#d4d4d8; margin-top:10px;">
-                <div>• <span class="text-yellow-300 font-bold">이동 &amp; 전투</span>: WASD 이동 / Ctrl·W2회 달리기 / Space 점프 / Shift 방패·숙이기·수영</div>
-                <div>• <span class="text-yellow-300 font-bold">단축키</span>: F4 시점 / Enter 방패 착용·해제 / T 채팅 / R 복귀 / U 초기화 / Shift+Z 창 닫기</div>
+            <div class="bg-zinc-900/80 border border-zinc-700 rounded-lg p-3 text-left text-xs text-zinc-200 space-y-1.5"
+                style="background:rgba(9,9,11,0.85); border:1px solid #3f3f46; border-radius:8px; padding:12px; text-align:left; font-size:12px; color:#e4e4e7; margin-top:10px;">
+                <div class="font-bold text-amber-300">🎮 기본 조작 안내</div>
+                <div>• <span class="text-yellow-300 font-bold">이동</span>: WASD 이동 / Ctrl·W2회 달리기 / Space 점프 / Shift 숙이기·방어</div>
+                <div>• <span class="text-yellow-300 font-bold">간편 단축키</span>: <span class="text-emerald-300 font-bold">Z</span> 채팅 및 창 닫기 / <span class="text-emerald-300 font-bold">F4</span> 시점 / <span class="text-emerald-300 font-bold">R</span> 팀 복귀 / <span class="text-emerald-300 font-bold">Enter</span> 방패 착용</div>
             </div>
         </div>
     </div>
 
-    <!-- 인게임 HUD -->
+    <!-- 인게임 HUD (실제 마인크래프트 스타일의 깔끔한 플레이어 중심 UI) -->
     <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-10">
-        <!-- 좌상단 상태 패널 -->
+        <!-- 좌상단 내 상태 요약 -->
         <div class="absolute top-3 left-3 bg-zinc-950/80 border-2 border-zinc-700 rounded-xl p-3 text-white text-xs space-y-1.5 backdrop-blur-sm">
             <div class="flex flex-wrap items-center gap-1.5">
                 <span id="hud-nickname" class="font-black text-sm text-yellow-300">스티브</span>
                 <span id="hud-team-badge" class="px-2 py-0.5 rounded bg-zinc-700 text-zinc-200 font-bold text-[11px]">팀 미배정</span>
-                <span id="hud-dev-badge" class="hidden px-2 py-0.5 rounded bg-purple-700 text-purple-100 font-bold text-[11px]">개발자</span>
-                <span id="hud-online-count" class="px-2 py-0.5 rounded bg-emerald-900/80 border border-emerald-500/60 text-emerald-200 font-bold text-[10px]">접속 1/11명</span>
+                <span id="hud-online-count" class="px-2 py-0.5 rounded bg-emerald-900/80 border border-emerald-500/60 text-emerald-200 font-bold text-[10px]">접속 1명</span>
             </div>
-            <div id="hud-phase-text" class="text-emerald-300 font-bold">현재 단계: 팀 배정 대기</div>
-            <div class="text-zinc-300 flex items-center gap-3">
-                <span>💧 일반 물병: <strong id="hud-normal-bottle" class="text-sky-300">0</strong></span>
-                <span>✨ 황금 물병: <strong id="hud-golden-bottle" class="text-amber-300">0</strong></span>
+            <div id="hud-phase-text" class="text-emerald-300 font-bold">단계: 팀 배정 대기</div>
+            <div class="text-zinc-200 flex items-center gap-3 font-bold">
+                <span>💧 일반 물병 <strong id="hud-normal-bottle" class="text-sky-300">0</strong></span>
+                <span>✨ 황금 물병 <strong id="hud-golden-bottle" class="text-amber-300">0</strong></span>
             </div>
-            <div id="hud-fly-status" class="hidden text-cyan-300 font-bold">🕊️ 비행 모드 활성화 (Space 2회 전환)</div>
+            <div id="hud-fly-status" class="hidden text-cyan-300 font-bold">🕊️ 비행 모드 ON</div>
         </div>
 
-        <!-- 상단 중앙 시각적 시간 진행 바 -->
+        <!-- 상단 중앙 라운드 진행 바 -->
         <div id="phase-timer-bar-wrap" class="absolute top-3 left-1/2 -translate-x-1/2 w-64 sm:w-96 bg-zinc-950/85 border-2 border-zinc-700 rounded-xl px-4 py-2 text-center text-white shadow-lg">
             <div class="flex justify-between items-center text-xs font-bold mb-1">
                 <span id="timer-phase-label" class="text-amber-300">팀 배정 대기 중</span>
@@ -246,14 +242,12 @@
             </div>
         </div>
 
-        <!-- 우상단 단축키 안내 -->
-        <div class="hidden md:block absolute top-3 right-3 bg-zinc-950/75 border border-zinc-700 rounded-xl p-2.5 text-[11px] text-zinc-300 space-y-0.5">
-            <div><span class="text-amber-300 font-bold">F4</span>: 1·2·3인칭 시점</div>
-            <div><span class="text-amber-300 font-bold">Shift</span>: 웅크리기 / 방패 사용 / 빠른 수영</div>
-            <div><span class="text-amber-300 font-bold">Enter</span>: 방패 착용·해제 / <span class="text-purple-300 font-bold">Shift+Enter</span>: [개발자] 생명바 숨김</div>
-            <div><span class="text-purple-300 font-bold">Ctrl+Shift+V</span>: [개발자] 투명화 켜기/끄기</div>
-            <div><span class="text-amber-300 font-bold">T</span>: 채팅 / <span class="text-amber-300 font-bold">R</span>: 빠른 복귀</div>
-            <div><span class="text-amber-300 font-bold">U</span>: 초기화 / <span class="text-amber-300 font-bold">Shift+Z</span>: 모든 창 닫기</div>
+        <!-- 우상단 필수 조작 미니 카드 -->
+        <div class="hidden md:block absolute top-3 right-3 bg-zinc-950/75 border border-zinc-700 rounded-xl px-3 py-2 text-[11px] text-zinc-200 space-y-1">
+            <div><span class="text-amber-300 font-bold">Z</span> : 채팅 열기 / 창 닫기</div>
+            <div><span class="text-amber-300 font-bold">Enter</span> : 방패 착용·해제 (<span class="text-amber-300 font-bold">Shift</span> 방어)</div>
+            <div><span class="text-amber-300 font-bold">F4</span> : 1·2·3인칭 시점 전환</div>
+            <div><span class="text-amber-300 font-bold">R</span> : 내 팀 구역으로 복귀</div>
         </div>
 
         <!-- 상단 안내 배너 -->
@@ -263,12 +257,17 @@
         </div>
 
         <!-- 좌하단 실시간 채팅 로그 -->
-        <div class="absolute bottom-24 left-3 w-72 sm:w-96 max-h-36 overflow-y-auto bg-zinc-950/65 rounded-lg p-2.5 text-xs space-y-1 pointer-events-auto" id="chat-log-box">
-            <div class="text-zinc-300">[안내] 중앙 발사기 버튼을 우클릭하여 팀을 배정받으세요.</div>
+        <div class="absolute bottom-28 left-3 w-72 sm:w-96 max-h-36 overflow-y-auto bg-zinc-950/65 rounded-lg p-2.5 text-xs space-y-1 pointer-events-auto" id="chat-log-box">
+            <div class="text-zinc-200">[안내] 중앙 금블록의 발사기 버튼을 우클릭해 팀을 배정받으세요!</div>
         </div>
 
-        <!-- 하단 중앙 체력 · 공기 방울 · 방어력 · 9칸 핫바 -->
+        <!-- 하단 중앙 장소별 실시간 행동 가이드 + 체력/공기/방어력 + 9칸 핫바 -->
         <div class="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 max-w-full px-2">
+            <!-- 현재 위치별 실시간 행동 안내 바 -->
+            <div id="location-guide-bar" class="bg-zinc-950/85 border border-amber-400/70 text-amber-200 text-xs font-bold px-3.5 py-1 rounded-full shadow-md text-center max-w-[94vw] truncate">
+                📍 중앙 광장 — 앞쪽 발사기의 노란 버튼을 우클릭하여 팀을 배정받으세요!
+            </div>
+
             <div id="air-bubbles" class="hidden flex items-center gap-1 bg-sky-950/85 border border-sky-400/70 px-3 py-1 rounded-full text-sm shadow"></div>
 
             <div id="status-bars-row" class="flex items-center justify-between w-full px-1 text-xs sm:text-sm font-bold text-white drop-shadow">
@@ -280,15 +279,15 @@
         </div>
     </div>
 
-    <!-- 채팅 입력창 (T키) -->
-    <div id="chat-input-modal" class="hidden fixed bottom-24 left-3 z-40 w-80 sm:w-96 max-w-[92vw]">
+    <!-- 채팅 입력창 (Z키 열기 / Z키 닫기) -->
+    <div id="chat-input-modal" class="hidden fixed bottom-28 left-3 z-40 w-80 sm:w-96 max-w-[92vw]">
         <div class="bg-zinc-950/95 border-2 border-yellow-400 rounded-xl p-2.5 shadow-2xl space-y-1.5">
-            <div class="flex justify-between items-center text-[11px] text-zinc-400 px-1">
-                <span>채팅 입력 (Enter 전송 / Shift+Z 닫기)</span>
-                <button id="close-chat-mobile-btn" type="button" class="text-amber-300 font-bold px-1.5">닫기</button>
+            <div class="flex justify-between items-center text-[11px] text-zinc-300 px-1">
+                <span>채팅 입력 (Enter 전송 / Z키 닫기)</span>
+                <button id="close-chat-mobile-btn" type="button" class="text-amber-300 font-bold px-1.5">닫기 (Z)</button>
             </div>
             <div class="flex gap-1.5">
-                <input id="chat-input" type="text" maxlength="80" placeholder="메시지 또는 명령어 입력..."
+                <input id="chat-input" type="text" maxlength="80" placeholder="대화 내용을 입력하세요..."
                     class="flex-1 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-600 text-white text-xs focus:outline-none focus:border-yellow-400">
                 <button id="send-chat-btn" type="button" class="mc-btn-green px-3 py-2 rounded-lg text-xs font-bold">전송</button>
             </div>
@@ -307,7 +306,7 @@
                     </p>
                 </div>
                 <button id="close-shop-btn" type="button" class="mc-btn px-3 py-1.5 rounded-lg text-xs font-bold">
-                    닫기 (Shift+Z)
+                    닫기 (Z)
                 </button>
             </div>
 
@@ -340,24 +339,9 @@
 
     <script>
         // =========================================================================
-        // 0. 기기 자동 감지 & 다른 기기 실시간 멀티플레이 브릿지 (WebRTC PeerJS + BroadcastChannel)
+        // 0. 다른 기기 실시간 멀티플레이 브릿지 (WebRTC PeerJS + BroadcastChannel)
         //    (쿠키 · localStorage · sessionStorage 일절 미사용 -> 브라우저 추적 방지 차단 없음)
         // =========================================================================
-        const isTabletDevice = (() => {
-            try {
-                const ua = navigator.userAgent || '';
-                const hasTouch = (navigator.maxTouchPoints || 0) > 0;
-                return /iPad|Android|Tablet/i.test(ua) || hasTouch;
-            } catch (e) {
-                return false;
-            }
-        })();
-
-        const deviceBadge = document.getElementById('device-mode-badge');
-        if (deviceBadge) {
-            deviceBadge.textContent = isTabletDevice ? '📱 태블릿 키보드 모드 자동 맞춤' : '💻 PC/노트북 자동 맞춤';
-        }
-
         (function () {
             function createMemoryUid() {
                 return 'p_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
@@ -2039,7 +2023,7 @@
 
                 const onlineBadge = document.getElementById('hud-online-count');
                 if (onlineBadge) {
-                    onlineBadge.textContent = `접속 ${1 + remoteAvatarMeshes.size}/11명`;
+                    onlineBadge.textContent = `접속 ${1 + remoteAvatarMeshes.size}명`;
                 }
             };
 
@@ -2374,56 +2358,57 @@
                         if (ar.vel.lengthSq() > 0.01) {
                             ar.mesh.lookAt(nextPos.clone().add(ar.vel));
                         }
-                        if (nextPos.y < -30) {
-                            scene.remove(ar.mesh);
-                            activeArrows.splice(i, 1);
+            function updateLocationGuide() {
+                const guideEl = document.getElementById('location-guide-bar');
+                if (!guideEl) return;
+
+                let msg = '';
+                if (player.isSpectator) {
+                    msg = '👻 관전 모드 — 자유롭게 이동하며 다른 플레이어의 결투를 관전하세요.';
+                } else if (gameState.phase === 'pvp') {
+                    if (isInWater()) {
+                        msg = '🌊 정글 강물 — Shift를 누르면 빠르게 헤엄치고, Space로 수면 위로 올라옵니다!';
+                    } else {
+                        msg = '⚔️ 122×122 정글 결투장 — 좌클릭 공격, 우클릭 활/물약 사용, Shift 방패 방어!';
+                    }
+                } else if (player.z <= PARKOUR_START_Z + 10 && player.z >= PARKOUR_START_Z - 90) {
+                    const courseLabel = player.activeCourse === 'easy' ? '쉬움 코스' :
+                                        player.activeCourse === 'hard' ? '어려움 코스' : '보통 코스';
+                    msg = `🏃 [${courseLabel}] 진행 중 — 끝까지 점프해 황금 발판을 밟으면 물병을 얻습니다! (R키: 복귀)`;
+                } else if (Math.hypot(player.x, player.z) <= 3.5) {
+                    if (!player.team && !player.devMode) {
+                        msg = '📍 중앙 배정 구역 — 발사기의 노란 버튼을 우클릭하여 팀을 배정받으세요!';
+                    } else {
+                        msg = '📍 중앙 금블록 구역 — 내 팀 색깔 구역으로 이동해 점프맵과 상점을 확인하세요.';
+                    }
+                } else {
+                    const tObj = ALL_TEAMS.find((t) => t.id === player.team);
+                    const nearShop = shopVillagers.some((v) => Math.hypot(player.x - v.group.position.x, player.z - v.group.position.z) <= 4.5);
+                    const nearPad = parkourTeleporters.some((tp) => Math.hypot(player.x - tp.x, player.z - tp.z) <= 2.4);
+
+                    if (nearShop) {
+                        if (gameState.phase === 'shop' || player.devMode) {
+                            msg = '🛒 상점 주민 앞 — 주민을 우클릭해 모은 물병으로 무기·갑옷·물약을 교환하세요!';
+                        } else {
+                            msg = '🛒 팀 상점 앞 — 1단계 점프맵 시간이 끝난 뒤(2단계 상점 시간) 주민과 거래할 수 있습니다!';
                         }
+                    } else if (nearPad) {
+                        if (gameState.phase === 'parkour' || player.devMode) {
+                            msg = '🚀 점프맵 출발 발판 — 초록(쉬움) · 노랑(보통) · 빨강(어려움) 발판을 밟으면 이동합니다!';
+                        } else {
+                            msg = '🚀 점프맵 출발 발판 — 1단계 점프맵 시간이 시작되면 발판을 밟아 입장할 수 있습니다!';
+                        }
+                    } else if (tObj) {
+                        msg = `🏰 [${tObj.name} 구역] — 앞쪽 색깔 발판(점프맵) 또는 부스의 주민(상점) 쪽으로 이동해보세요!`;
+                    } else {
+                        msg = '📍 중앙 광장 — 중앙 금블록의 발사기 버튼을 우클릭하여 팀을 배정받으세요!';
                     }
                 }
-            }
 
-            // UI · 채팅 · 라운드 타이머 · 상점 · 사망/리스폰 로직
-            const chatInputModal = document.getElementById('chat-input-modal');
-            const chatInput = document.getElementById('chat-input');
-            const shopModal = document.getElementById('shop-modal');
-            const deathModal = document.getElementById('death-modal');
-            const keys = {};
-
-            function isTypingOrModalOpen() {
-                return !chatInputModal.classList.contains('hidden') ||
-                       !shopModal.classList.contains('hidden') ||
-                       !deathModal.classList.contains('hidden');
-            }
-
-            function clearAllPressedKeys() {
-                Object.keys(keys).forEach((k) => { keys[k] = false; });
-                player.shieldBlocking = false;
-            }
-
-            function addChatMessage(msg, colorClass = 'text-zinc-100') {
-                const box = document.getElementById('chat-log-box');
-                const line = document.createElement('div');
-                line.className = colorClass;
-                line.textContent = msg;
-                box.appendChild(line);
-                box.scrollTop = box.scrollHeight;
-            }
-
-            let bannerTimeout = null;
-            function showBanner(title, sub = '') {
-                const banner = document.getElementById('center-banner');
-                document.getElementById('banner-title').textContent = title;
-                document.getElementById('banner-sub').textContent = sub;
-                banner.classList.remove('hidden');
-                if (bannerTimeout) clearTimeout(bannerTimeout);
-                bannerTimeout = setTimeout(() => banner.classList.add('hidden'), 3200);
-            }
-
-            function formatTime(sec) {
-                const s = Math.max(0, Math.ceil(sec));
-                const m = Math.floor(s / 60);
-                const r = s % 60;
-                return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+                if (guideEl.dataset.lastMsg !== msg) {
+                    guideEl.dataset.lastMsg = msg;
+                    guideEl.textContent = msg;
+                }
             }
 
             function updateHUD() {
@@ -2431,7 +2416,7 @@
                 const teamBadge = document.getElementById('hud-team-badge');
                 const tObj = ALL_TEAMS.find((t) => t.id === player.team);
                 if (player.devMode) {
-                    teamBadge.textContent = '개발자 (무소속)';
+                    teamBadge.textContent = '관리자';
                     teamBadge.className = 'px-2 py-0.5 rounded bg-purple-700 text-purple-100 font-bold text-[11px]';
                 } else if (tObj) {
                     teamBadge.textContent = tObj.name;
@@ -2441,7 +2426,6 @@
                     teamBadge.className = 'px-2 py-0.5 rounded bg-zinc-700 text-zinc-200 font-bold text-[11px]';
                 }
 
-                document.getElementById('hud-dev-badge').classList.toggle('hidden', !player.devMode);
                 document.getElementById('hud-fly-status').classList.toggle('hidden', !player.flyMode);
 
                 const statusBarsRow = document.getElementById('status-bars-row');
@@ -2450,12 +2434,12 @@
                 }
 
                 const phaseNames = {
-                    lobby: '팀 배정 대기 중 (최대 11명)',
+                    lobby: '팀 배정 대기 중',
                     parkour: '1단계: 점프맵 물병 수집 (3분)',
                     shop: '2단계: 상점 장비 정비 (1분 30초)',
-                    pvp: '3단계: 122×122 정글 PvP 결투 (4분 · 자유 공격)'
+                    pvp: '3단계: 정글 PvP 결투 (4분)'
                 };
-                document.getElementById('hud-phase-text').textContent = `현재 단계: ${phaseNames[gameState.phase] || gameState.phase}`;
+                document.getElementById('hud-phase-text').textContent = `단계: ${phaseNames[gameState.phase] || gameState.phase}`;
                 document.getElementById('timer-phase-label').textContent = phaseNames[gameState.phase] || gameState.phase;
                 document.getElementById('timer-countdown-text').textContent = gameState.phase === 'lobby' ? '--:--' : formatTime(gameState.timeLeft);
                 const pct = gameState.totalPhaseTime > 0 ? Math.max(0, Math.min(100, (gameState.timeLeft / gameState.totalPhaseTime) * 100)) : 100;
@@ -3255,7 +3239,7 @@
                     e.preventDefault();
                     e.stopPropagation();
                     submitChatInput();
-                } else if (e.shiftKey && e.code === 'KeyZ') {
+                } else if (normalizeKeyCode(e) === 'KeyZ' || e.key === 'Escape') {
                     e.preventDefault();
                     e.stopPropagation();
                     closeShopAndChatModals();
@@ -3281,16 +3265,8 @@
             }
 
             document.addEventListener('pointerlockchange', () => {
-                if (document.pointerLockElement === canvas) {
-                    canvas.focus();
-                } else {
+                if (document.pointerLockElement !== canvas) {
                     clearAllPressedKeys();
-                }
-            });
-
-            window.addEventListener('focus', () => {
-                if (titleScreen.classList.contains('hidden') && !isTypingOrModalOpen()) {
-                    canvas.focus();
                 }
             });
 
@@ -3303,46 +3279,37 @@
                 if (!titleScreen.classList.contains('hidden')) return;
                 const code = normalizeKeyCode(e);
 
-                if (e.shiftKey && code === 'KeyZ') {
-                    e.preventDefault();
-                    closeShopAndChatModals();
-                    canvas.focus();
+                // Z키 또는 ESC키로 열려 있는 채팅창·상점창 등 모든 창 닫기
+                if (isTypingOrModalOpen()) {
+                    if (code === 'KeyZ' || e.key === 'Escape') {
+                        e.preventDefault();
+                        closeShopAndChatModals();
+                    }
                     return;
                 }
 
                 if (e.ctrlKey && e.shiftKey && code === 'KeyV') {
                     e.preventDefault();
-                    if (!player.devMode) {
-                        showBanner('⚠️ 개발자 전용 단축키입니다!');
-                        return;
-                    }
+                    if (!player.devMode) return;
                     player.isInvisible = !player.isInvisible;
                     playGameSound('plate');
                     showBanner(
-                        player.isInvisible ? '👻 [개발자] 투명화 ON (상점 주민 반응 차단)' : '👁️ [개발자] 투명화 OFF',
-                        player.isInvisible ? '이제 상점 주민이 개발자를 인식하지 않습니다.' : '다시 일반 시야에 보입니다.'
+                        player.isInvisible ? '👻 투명화 ON' : '👁️ 투명화 OFF',
+                        player.isInvisible ? '상점 주민과 상대 시야에서 숨겨집니다.' : '다시 일반 시야에 보입니다.'
                     );
                     return;
                 }
 
-                if (isTypingOrModalOpen()) return;
-
                 if (code === 'Enter') {
                     e.preventDefault();
                     if (e.shiftKey) {
-                        if (!player.devMode) {
-                            showBanner('⚠️ 개발자 전용 단축키입니다!');
-                            return;
-                        }
+                        if (!player.devMode) return;
                         player.devHideLifeBar = !player.devHideLifeBar;
                         player.hp = player.maxHp;
                         player.isDead = false;
                         updateHUD();
                         playGameSound('clear');
-                        showBanner(
-                            player.devHideLifeBar ? '🛡️ [개발자] 생명바 숨김 & 불사 활성!' : '❤️ [개발자] 생명바 다시 표시',
-                            player.devHideLifeBar ? '생명바가 사라지고 죽지 않습니다.' : '생명바가 복원되었습니다.'
-                        );
+                        showBanner(player.devHideLifeBar ? '🛡️ 생명바 숨김 ON' : '❤️ 생명바 표시 ON');
                         return;
                     }
 
@@ -3374,8 +3341,10 @@
                     return;
                 }
 
-                if (code === 'KeyT') {
+                // Z키로 채팅창 열기
+                if (code === 'KeyZ') {
                     e.preventDefault();
+                    clearAllPressedKeys();
                     chatInputModal.classList.remove('hidden');
                     chatInput.focus();
                     try { if (document.pointerLockElement) document.exitPointerLock(); } catch (err) {}
@@ -3508,15 +3477,15 @@
             let lastDragX = 0;
             let lastDragY = 0;
 
-            function handleLookMove(e) {
+            // 단일 mousemove 리스너로 통합하여 이동 중 마우스 회전 1~2초 지연 버그 해결
+            window.addEventListener('mousemove', (e) => {
                 if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
-                const sensitivity = 0.0028;
                 if (document.pointerLockElement === canvas) {
-                    player.yaw -= (e.movementX || 0) * sensitivity;
-                    player.pitch -= (e.movementY || 0) * sensitivity;
+                    player.yaw -= (e.movementX || 0) * 0.0026;
+                    player.pitch -= (e.movementY || 0) * 0.0026;
                 } else if (isMouseDragging) {
-                    player.yaw -= (e.clientX - lastDragX) * 0.0062;
-                    player.pitch -= (e.clientY - lastDragY) * 0.0062;
+                    player.yaw -= (e.clientX - lastDragX) * 0.0055;
+                    player.pitch -= (e.clientY - lastDragY) * 0.0055;
                     lastDragX = e.clientX;
                     lastDragY = e.clientY;
                 } else {
@@ -3524,11 +3493,7 @@
                 }
                 const maxPitch = Math.PI / 2 - 0.02;
                 player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch));
-                syncCameraImmediate();
-            }
-
-            document.addEventListener('pointermove', handleLookMove, { passive: true });
-            document.addEventListener('mousemove', handleLookMove, { passive: true });
+            }, { passive: true });
 
             window.addEventListener('mouseup', () => { isMouseDragging = false; });
             window.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -3543,7 +3508,6 @@
 
             window.addEventListener('mousedown', (e) => {
                 if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
-                canvas.focus();
 
                 if (document.pointerLockElement !== canvas) {
                     isMouseDragging = true;
@@ -3954,6 +3918,7 @@
                 hudSyncAccum += dt;
                 if (hudSyncAccum >= 0.12) {
                     hudSyncAccum = 0;
+                    updateLocationGuide();
                     updateHUD();
                 }
 

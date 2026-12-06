@@ -3347,8 +3347,10 @@
 
             function lockPointerSafe() {
                 if (!titleScreen.classList.contains('hidden') || isTypingOrModalOpen() || player.isDead) return;
-                canvas.style.cursor = 'none';
-                if (document.pointerLockElement === canvas) return;
+                if (document.pointerLockElement === canvas) {
+                    canvas.style.cursor = 'none';
+                    return;
+                }
                 try {
                     const lp = canvas.requestPointerLock({ unadjustedMovement: true });
                     if (lp && typeof lp.catch === 'function') {
@@ -3373,10 +3375,19 @@
                     lastMouseClientX = null;
                     lastMouseClientY = null;
                 } else {
-                    if (titleScreen.classList.contains('hidden') && !isTypingOrModalOpen() && !player.isDead) {
-                        canvas.style.cursor = 'none';
-                    }
+                    canvas.style.cursor = 'auto';
+                    lastMouseClientX = null;
+                    lastMouseClientY = null;
+                    edgeTurnDirX = 0;
+                    edgeTurnDirY = 0;
                 }
+            });
+
+            document.addEventListener('mouseleave', () => {
+                lastMouseClientX = null;
+                lastMouseClientY = null;
+                edgeTurnDirX = 0;
+                edgeTurnDirY = 0;
             });
 
             window.addEventListener('blur', () => {
@@ -3384,6 +3395,8 @@
                 player.isSprinting = false;
                 lastMouseClientX = null;
                 lastMouseClientY = null;
+                edgeTurnDirX = 0;
+                edgeTurnDirY = 0;
             });
 
             // Shift+Z 채팅 열기 / 닫기 토글 및 단축키 처리
@@ -3624,26 +3637,14 @@
                     edgeTurnDirY = 0;
                     return;
                 }
+                // 마우스가 포인터 잠금으로 게임 안에 들어와 있을 때만 시점 회전
                 if (document.pointerLockElement === canvas) {
                     applyCameraLookDelta(e.movementX || 0, e.movementY || 0, 0.0028);
-                    lastMouseClientX = null;
-                    lastMouseClientY = null;
-                    edgeTurnDirX = 0;
-                    edgeTurnDirY = 0;
-                } else {
-                    const stepX = (lastMouseClientX !== null) ? (e.clientX - lastMouseClientX) : (e.movementX || 0);
-                    const stepY = (lastMouseClientY !== null) ? (e.clientY - lastMouseClientY) : (e.movementY || 0);
-                    applyCameraLookDelta(stepX, stepY, 0.0048);
-                    lastMouseClientX = e.clientX;
-                    lastMouseClientY = e.clientY;
-
-                    // 포인터 잠금이 브라우저 정책으로 보류된 환경에서도 화면 가장자리에 닿으면 계속 회전
-                    const w = window.innerWidth;
-                    const h = window.innerHeight;
-                    const margin = 24;
-                    edgeTurnDirX = e.clientX <= margin ? 1 : (e.clientX >= w - margin ? -1 : 0);
-                    edgeTurnDirY = e.clientY <= margin ? 1 : (e.clientY >= h - margin ? -1 : 0);
                 }
+                lastMouseClientX = null;
+                lastMouseClientY = null;
+                edgeTurnDirX = 0;
+                edgeTurnDirY = 0;
             }, { passive: true });
 
             window.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -3726,7 +3727,7 @@
             let netSyncAccum = 0;
 
             function updatePhysics(dt) {
-                // 방향키(← ↑ ↓ →) 및 화면 가장자리 시점 회전
+                // 방향키(← ↑ ↓ →) 시점 회전
                 const arrowRotSpeed = 2.8 * dt;
                 let keyRotX = 0;
                 let keyRotY = 0;
@@ -3734,10 +3735,6 @@
                 if (keys['ArrowRight']) keyRotX -= arrowRotSpeed;
                 if (keys['ArrowUp']) keyRotY += arrowRotSpeed * 0.8;
                 if (keys['ArrowDown']) keyRotY -= arrowRotSpeed * 0.8;
-                if (document.pointerLockElement !== canvas) {
-                    if (edgeTurnDirX !== 0) keyRotX += edgeTurnDirX * 2.4 * dt;
-                    if (edgeTurnDirY !== 0) keyRotY += edgeTurnDirY * 1.8 * dt;
-                }
                 if (keyRotX !== 0 || keyRotY !== 0) {
                     player.yaw += keyRotX;
                     player.pitch = Math.max(-Math.PI / 2 + 0.02, Math.min(Math.PI / 2 - 0.02, player.pitch + keyRotY));

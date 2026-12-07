@@ -2293,10 +2293,17 @@
                     conns: new Map(),
                     remotePlayers: {},
                     seenEventIds: new Set(),
+                    _dialTimer: null,
+                    _hostKeepAliveTimer: null,
+                    _pruneTimer: null,
 
                     init(roomCode) {
                         this.roomId = (roomCode || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
                         const badge = document.getElementById('mp-status-badge');
+                        if (this._dialTimer) { clearInterval(this._dialTimer); this._dialTimer = null; }
+                        if (this._hostKeepAliveTimer) { clearInterval(this._hostKeepAliveTimer); this._hostKeepAliveTimer = null; }
+                        if (this._pruneTimer) { clearInterval(this._pruneTimer); this._pruneTimer = null; }
+
                         if (this.channel) {
                             try { this.channel.close(); } catch (e) {}
                             this.channel = null;
@@ -2306,13 +2313,16 @@
                             this.peer = null;
                         }
                         this.conns.clear();
+                        this.remotePlayers = {};
 
                         try {
                             if (typeof BroadcastChannel !== 'undefined') {
                                 this.channel = new BroadcastChannel('mc_web_pvp_' + this.roomId);
-                                this.channel.onmessage = (ev) => this.handleIncomingPacket(ev.data);
+                                this.channel.onmessage = (ev) => this.handleIncomingPacket(ev.data, null);
                             }
                         } catch (e) {}
+
+                        this._pruneTimer = setInterval(() => this.pruneAndRender(), 1000);
 
                         if (typeof Peer === 'undefined') {
                             if (badge) badge.textContent = `● 로컬 멀티 연결됨 (방: ${this.roomId})`;
@@ -2328,6 +2338,7 @@
                                         { urls: 'stun:stun.l.google.com:19302' },
                                         { urls: 'stun:stun1.l.google.com:19302' },
                                         { urls: 'stun:stun2.l.google.com:19302' },
+                                        { urls: 'stun:stun3.l.google.com:19302' },
                                         { urls: 'stun:global.stun.twilio.com:3478' }
                                     ]
                                 }
@@ -2339,36 +2350,36 @@
                                 this.isHost = true;
                                 if (badge) badge.textContent = `● 방장 호스트 연결됨 (방: ${this.roomId})`;
                                 this.syncOnlineHud();
-                            // 연결 성립 즉시 내 최신 위치와 상태를 상대방에게 즉시 발송 + 상대 상태 요청
-                            const sendImmediateHandshake = () => {
-                                if (!conn.open) return;
-                                try {
-                                    conn.send({ kind: 'sync-req', senderId: this.uid });
-                                    if (this.lastLocalState) {
-                                        conn.send({ kind: 'state', senderId: this.uid, payload: this.lastLocalState });
-                                    }
-                                    if (this.isHost) {
-                                        Object.entries(this.remotePlayers).forEach(([rid, rdata]) => {
-                                            conn.send({ kind: 'state', senderId: rid, payload: rdata });
-                                        });
-                                    }
-                                } catch (e) {}
-                            };
-                            sendImmediateHandshake();
-                            setTimeout(sendImmediateHandshake, 250);
-                            setTimeout(sendImmediateHandshake, 700);
-                        });
+                                if (this.lastLocalState) {
+                                    this.broadcastPacket({
+                                        kind: 'state',
+                                        senderId: this.uid,
+                                        payload: this.lastLocalState
+                                    });
+                                }
+                            });
 
                             hostPeer.on('connection', (conn) => {
                                 this.registerPeerConn(conn);
+                            });
+
+                            hostPeer.on('disconnected', () => {
+                                if (hostPeer && !hostPeer.destroyed) {
+                                    try { hostPeer.reconnect(); } catch (e) {}
+                                }
                             });
 
                             hostPeer.on('error', (err) => {
                                 if (err && err.type === 'unavailable-id') {
                                     try { hostPeer.destroy(); } catch (e) {}
                                     this.connectAsClient(hostPeerId, peerConfig, badge);
-                                } else if (badge) {
-                                    badge.textContent = `● 재연결 시도 중 (방: ${this.roomId})`;
+                                } else {
+                                    if (badge) badge.textContent = `● 방장 재연결 중... (방: ${this.roomId})`;
+                                    setTimeout(() => {
+                                        if (!this.peer || this.peer.destroyed) {
+                                            this.init(this.roomId);
+                                        }
+                                    }, 2500);
                                 }
                             });
                         } catch (peerInitErr) {
@@ -2382,22 +2393,41 @@
                             clientPeer.on('open', () => {
                                 this.peer = clientPeer;
                                 this.isHost = false;
-                                if (badge) badge.textContent = `● 방장 탐색 중... (방: ${this.roomId})`;
+                                if (badge) badge.textContent = `● 방장 연결 시도 중... (방: ${this.roomId})`;
 
                                 const tryDialHost = () => {
                                     if (!this.peer || this.peer.destroyed || this.isHost) return;
+                                    if (this.peer.disconnected) {
+                                        try { this.peer.reconnect(); } catch (e) {}
+                                        return;
+                                    }
                                     const hasOpenConn = Array.from(this.conns.values()).some((c) => c && c.open);
                                     if (hasOpenConn) return;
-                                    const conn = clientPeer.connect(hostPeerId, { reliable: true });
-                                    this.registerPeerConn(conn);
+                                    try {
+                                        const conn = clientPeer.connect(hostPeerId, { reliable: true });
+                                        this.registerPeerConn(conn);
+                                    } catch (e) {}
                                 };
 
                                 tryDialHost();
                                 if (this._dialTimer) clearInterval(this._dialTimer);
-                                this._dialTimer = setInterval(tryDialHost, 2500);
+                                this._dialTimer = setInterval(tryDialHost, 2000);
                             });
-                            clientPeer.on('error', () => {
-                                if (badge) badge.textContent = `● 서버 재접속 중 (방: ${this.roomId})`;
+
+                            clientPeer.on('disconnected', () => {
+                                if (clientPeer && !clientPeer.destroyed) {
+                                    try { clientPeer.reconnect(); } catch (e) {}
+                                }
+                            });
+
+                            clientPeer.on('error', (err) => {
+                                if (err && err.type === 'peer-unavailable') {
+                                    // 방장이 나갔거나 아직 없으면 내가 방장으로 승격 시도
+                                    if (badge) badge.textContent = `● 새 방장 전환 중... (방: ${this.roomId})`;
+                                    setTimeout(() => this.init(this.roomId), 1200);
+                                } else if (badge) {
+                                    badge.textContent = `● 서버 재접속 중 (방: ${this.roomId})`;
+                                }
                             });
                         } catch (e2) {
                             if (badge) badge.textContent = `● 로컬 멀티 모드 (방: ${this.roomId})`;
@@ -2408,7 +2438,8 @@
                         const onlineBadge = document.getElementById('hud-online-count');
                         if (!onlineBadge) return;
                         const total = 1 + Object.keys(this.remotePlayers).length;
-                        const roleTag = this.isHost ? '방장' : (this.conns.size > 0 ? '연결됨' : '대기');
+                        const openCount = Array.from(this.conns.values()).filter((c) => c && c.open).length;
+                        const roleTag = this.isHost ? '방장' : (openCount > 0 ? '연결됨' : '연결중');
                         onlineBadge.textContent = `접속 ${total}명 (${roleTag})`;
                     },
 
@@ -2416,6 +2447,21 @@
                         if (!conn) return;
                         const peerKey = conn.peer || ('c_' + Math.random().toString(36).slice(2, 8));
                         this.conns.set(peerKey, conn);
+
+                        const sendHandshake = () => {
+                            if (!conn.open) return;
+                            try {
+                                conn.send({ kind: 'sync-req', senderId: this.uid });
+                                if (this.lastLocalState) {
+                                    conn.send({ kind: 'state', senderId: this.uid, payload: this.lastLocalState });
+                                }
+                                if (this.isHost) {
+                                    Object.entries(this.remotePlayers).forEach(([rid, rdata]) => {
+                                        conn.send({ kind: 'state', senderId: rid, payload: rdata });
+                                    });
+                                }
+                            } catch (e) {}
+                        };
 
                         conn.on('open', () => {
                             const badge = document.getElementById('mp-status-badge');
@@ -2425,30 +2471,22 @@
                                     : `● 멀티 서버 연결 완료 (방: ${this.roomId})`;
                             }
                             this.syncOnlineHud();
-                            // 연결 성립 즉시 내 최신 위치와 상태를 상대방에게 즉시 발송
-                            if (this.lastLocalState) {
-                                try {
-                                    conn.send({ kind: 'state', senderId: this.uid, payload: this.lastLocalState });
-                                } catch (e) {}
-                            }
-                            // 방장이면 기존 접속자 상태도 새 접속자에게 즉시 전달
-                            if (this.isHost) {
-                                Object.entries(this.remotePlayers).forEach(([rid, rdata]) => {
-                                    try {
-                                        conn.send({ kind: 'state', senderId: rid, payload: rdata });
-                                    } catch (e) {}
-                                });
-                            }
+                            sendHandshake();
+                            setTimeout(sendHandshake, 250);
+                            setTimeout(sendHandshake, 750);
                         });
 
                         conn.on('data', (data) => {
+                            if (data && data.senderId) {
+                                conn._mappedUid = data.senderId;
+                            }
                             this.handleIncomingPacket(data, peerKey);
                         });
 
                         const cleanup = () => {
                             this.conns.delete(peerKey);
-                            if (conn.metadata && conn.metadata.senderUid) {
-                                delete this.remotePlayers[conn.metadata.senderUid];
+                            if (conn._mappedUid && this.remotePlayers[conn._mappedUid]) {
+                                delete this.remotePlayers[conn._mappedUid];
                                 this.pruneAndRender();
                             }
                             this.syncOnlineHud();
@@ -2457,7 +2495,19 @@
                         conn.on('error', cleanup);
                     },
 
+                    relayToOtherConns(pkt, excludePeerKey) {
+                        if (!this.isHost || !excludePeerKey) return;
+                        this.conns.forEach((c, key) => {
+                            if (key !== excludePeerKey && c && c.open) {
+                                try { c.send(pkt); } catch (e) {}
+                            }
+                        });
+                    },
+
                     handleIncomingPacket(msg, fromPeerKey = null) {
+                        if (!msg || typeof msg !== 'object') return;
+                        if (msg.senderId === this.uid) return;
+
                         if (msg.kind === 'sync-req') {
                             if (this.lastLocalState) {
                                 this.broadcastPacket({
@@ -2475,8 +2525,14 @@
                         }
 
                         if (msg.kind === 'state' && msg.payload) {
+                            const isNewPlayer = !this.remotePlayers[msg.senderId];
                             this.remotePlayers[msg.senderId] = { ...msg.payload, updatedAt: Date.now() };
-                            this.pruneAndRender();
+                            this.relayToOtherConns(msg, fromPeerKey);
+                            if (isNewPlayer) {
+                                this.pruneAndRender();
+                            } else if (typeof window.syncRemoteAvatars === 'function') {
+                                window.syncRemoteAvatars(this.remotePlayers);
+                            }
                         } else if (msg.kind === 'event' && msg.payload) {
                             if (msg.eventId && this.seenEventIds.has(msg.eventId)) return;
                             if (msg.eventId) {
@@ -2486,11 +2542,13 @@
                                     this.seenEventIds.delete(firstKey);
                                 }
                             }
+                            this.relayToOtherConns(msg, fromPeerKey);
                             if (typeof window.handleRemoteEvent === 'function') {
                                 window.handleRemoteEvent(msg.payload);
                             }
                         } else if (msg.kind === 'leave') {
                             delete this.remotePlayers[msg.senderId];
+                            this.relayToOtherConns(msg, fromPeerKey);
                             this.pruneAndRender();
                         }
                     },
@@ -2500,9 +2558,35 @@
                             try { this.channel.postMessage(pkt); } catch (e) {}
                         }
                         this.conns.forEach((conn) => {
-                            if (conn.open) {
-                                try { conn.send(pkt); } catch (e) {}
+                            if (conn && conn.open) {
+                                try {
+                                    const dc = conn.dataChannel;
+                                    if (pkt.kind === 'state' && dc && dc.bufferedAmount > 65536) return;
+                                    conn.send(pkt);
+                                } catch (e) {}
                             }
+                        });
+                    },
+
+                    pruneAndRender() {
+                        const now = Date.now();
+                        Object.keys(this.remotePlayers).forEach((id) => {
+                            if (now - (this.remotePlayers[id].updatedAt || 0) > 12000) {
+                                delete this.remotePlayers[id];
+                            }
+                        });
+                        if (typeof window.syncRemoteAvatars === 'function') {
+                            window.syncRemoteAvatars(this.remotePlayers);
+                        }
+                        this.syncOnlineHud();
+                    },
+
+                    pushState(stateObj) {
+                        this.lastLocalState = stateObj;
+                        this.broadcastPacket({
+                            kind: 'state',
+                            senderId: this.uid,
+                            payload: stateObj
                         });
                     },
 
@@ -4285,7 +4369,7 @@
                 }
 
                 netSyncAccum += dt;
-                if (netSyncAccum >= 0.033) {
+                if (netSyncAccum >= 0.05) {
                     netSyncAccum = 0;
                     if (window.MultiplayerBridge) {
                         const heldItemNow = player.hotbar[player.selectedSlot];
@@ -4310,8 +4394,11 @@
                 }
 
                 hudSyncAccum += dt;
-                if (hudSyncAccum >= 0.22) {
+                if (hudSyncAccum >= 0.25) {
                     hudSyncAccum = 0;
+                    if (window.MultiplayerBridge) {
+                        window.MultiplayerBridge.pruneAndRender();
+                    }
                     updateHUD();
                     updateLocationGuide();
                 }

@@ -965,43 +965,42 @@
                 shieldBlocking: false,
                 activeCourse: null,
                 selectedSlot: 0,
-                hotbar: [
-                    { id: 'nether_sword', cat: 'weapon', name: '네더라이트 검', icon: 'nether_sword', currency: 'normal', cost: 1, type: 'sword', damage: 6, cooldown: 0.35, knockback: 4.8, desc: '기본 지급 네더라이트 검 (공격력 6)', count: 1 },
-                    null, null, null, null, null, null, null, null
-                ],
+                hotbar: [null, null, null, null, null, null, null, null, null],
                 swingProgress: 0,
                 attackCooldown: 0
             };
 
             const SHOP_CATALOG = [
-                { id: 'wood_sword', cat: 'weapon', name: '나무 검', icon: 'wood_sword', currency: 'golden', cost: 3, type: 'sword', damage: 9, cooldown: 0.35, knockback: 5.5, desc: '전설의 고대 나무 검 (공격력 9 / 빠른 연타)' },
-                { id: 'wood_axe', cat: 'weapon', name: '나무 도끼', icon: 'wood_axe', currency: 'golden', cost: 4, type: 'axe', damage: 12, cooldown: 0.65, knockback: 8.5, desc: '고대 참나무 도끼 (공격력 12 / 방패 무력화)' },
-                { id: 'dia_sword', cat: 'weapon', name: '다이아몬드 검', icon: 'dia_sword', currency: 'normal', cost: 4, type: 'sword', damage: 7, cooldown: 0.35, knockback: 5.0, desc: '날카로운 다이아몬드 검 (공격력 7)' },
-                { id: 'dia_axe', cat: 'weapon', name: '다이아몬드 도끼', icon: 'dia_axe', currency: 'normal', cost: 5, type: 'axe', damage: 9, cooldown: 0.65, knockback: 7.5, desc: '강력한 다이아몬드 도끼 (공격력 9)' },
-                { id: 'nether_sword', cat: 'weapon', name: '네더라이트 검', icon: 'nether_sword', currency: 'normal', cost: 1, type: 'sword', damage: 6, cooldown: 0.35, knockback: 4.8, desc: '실속형 네더라이트 검 (공격력 6)' },
-                { id: 'nether_axe', cat: 'weapon', name: '네더라이트 도끼', icon: 'nether_axe', currency: 'normal', cost: 1, type: 'axe', damage: 8, cooldown: 0.65, knockback: 7.0, desc: '실속형 네더라이트 도끼 (공격력 8)' },
-                { id: 'bow', cat: 'weapon', name: '활', icon: 'bow', currency: 'normal', cost: 3, type: 'bow', damage: 7, cooldown: 0.45, knockback: 5.0, desc: '원거리 사격용 활 (화살 별도 구매)' },
-                { id: 'shield', cat: 'weapon', name: '전투 방패', icon: 'shield', currency: 'normal', cost: 2, type: 'shield', desc: 'Enter 키로 착용·해제 / 착용 후 Shift 키로 정면 방어' },
+                { id: 'nether_sword', cat: 'weapon', name: '네더라이트 검', icon: 'nether_sword', currency: 'normal', cost: 1, type: 'sword', damage: 10, cooldown: 0.35, knockback: 5.5, desc: '최고 효율 네더라이트 검 (공격력 10 / 빠른 연타)' },
+                { id: 'nether_axe', cat: 'weapon', name: '네더라이트 도끼', icon: 'nether_axe', currency: 'normal', cost: 1, type: 'axe', damage: 13, cooldown: 0.65, knockback: 8.5, desc: '최강 효율 네더라이트 도끼 (공격력 13 / 방패 무력화)' },
+                { id: 'iron_sword', cat: 'weapon', name: '철 검', icon: 'iron_sword', currency: 'normal', cost: 2, type: 'sword', damage: 8, cooldown: 0.35, knockback: 5.0, desc: '준수한 철 검 (공격력 8)' },
+                { id: 'iron_axe', cat: 'weapon', name: '철 도끼', icon: 'iron_axe', currency: 'normal', cost: 2, type: 'axe', damage: 11, cooldown: 0.65, knockback: 7.5, desc: '묵직한 철 도끼 (공격력 11)' },
+                { id: 'dia_sword', cat: 'weapon', name: '다이아몬드 검', icon: 'dia_sword', currency: 'normal', cost: 4, type: 'sword', damage: 6, cooldown: 0.35, knockback: 4.5, desc: '화려하지만 비싼 다이아 검 (공격력 6)' },
+                { id: 'dia_axe', cat: 'weapon', name: '다이아몬드 도끼', icon: 'dia_axe', currency: 'normal', cost: 5, type: 'axe', damage: 8, cooldown: 0.65, knockback: 6.8, desc: '물낭비가 큰 다이아 도끼 (공격력 8)' },
+                { id: 'wood_sword', cat: 'weapon', name: '나무 검', icon: 'wood_sword', currency: 'golden', cost: 3, type: 'sword', damage: 4, cooldown: 0.35, knockback: 4.0, desc: '황금 물병을 낭비한 나무 검 (공격력 4)' },
+                { id: 'wood_axe', cat: 'weapon', name: '나무 도끼', icon: 'wood_axe', currency: 'golden', cost: 4, type: 'axe', damage: 6, cooldown: 0.65, knockback: 6.0, desc: '과소비 나무 도끼 (공격력 6)' },
+                { id: 'bow', cat: 'weapon', name: '활', icon: 'bow', currency: 'normal', cost: 2, type: 'bow', damage: 7, cooldown: 0.45, knockback: 5.0, desc: '원거리 사격용 활 (화살 별도 구매)' },
+                { id: 'shield', cat: 'weapon', name: '전투 방패', icon: 'shield', currency: 'normal', cost: 1, type: 'shield', desc: 'Enter 키로 착용·해제 / 착용 후 Shift 키로 정면 방어' },
 
-                { id: 'leather_helmet', cat: 'armor', slot: 'helmet', name: '가죽 모자', icon: 'leather_helmet', currency: 'golden', cost: 2, armorVal: 3, tierColor: 0x8b5a2b, desc: '고급 가죽 모자 (방어력 +3)' },
-                { id: 'leather_chest', cat: 'armor', slot: 'chest', name: '가죽 갑바', icon: 'leather_chest', currency: 'golden', cost: 3, armorVal: 5, tierColor: 0x8b5a2b, desc: '고급 가죽 갑바 (방어력 +5)' },
-                { id: 'leather_legs', cat: 'armor', slot: 'leggings', name: '가죽 바지', icon: 'leather_legs', currency: 'golden', cost: 2, armorVal: 4, tierColor: 0x8b5a2b, desc: '고급 가죽 바지 (방어력 +4)' },
-                { id: 'leather_boots', cat: 'armor', slot: 'boots', name: '가죽 신발', icon: 'leather_boots', currency: 'golden', cost: 2, armorVal: 3, tierColor: 0x8b5a2b, desc: '고급 가죽 신발 (방어력 +3)' },
+                { id: 'nether_helmet', cat: 'armor', slot: 'helmet', name: '네더라이트 투구', icon: 'nether_helmet', currency: 'normal', cost: 1, armorVal: 4, tierColor: 0x44403c, desc: '최고 방어력 네더라이트 투구 (방어력 +4)' },
+                { id: 'nether_chest', cat: 'armor', slot: 'chest', name: '네더라이트 흉갑', icon: 'nether_chest', currency: 'normal', cost: 1, armorVal: 6, tierColor: 0x44403c, desc: '최고 방어력 네더라이트 흉갑 (방어력 +6)' },
+                { id: 'nether_legs', cat: 'armor', slot: 'leggings', name: '네더라이트 레깅스', icon: 'nether_legs', currency: 'normal', cost: 1, armorVal: 5, tierColor: 0x44403c, desc: '최고 방어력 네더라이트 레깅스 (방어력 +5)' },
+                { id: 'nether_boots', cat: 'armor', slot: 'boots', name: '네더라이트 부츠', icon: 'nether_boots', currency: 'normal', cost: 1, armorVal: 4, tierColor: 0x57534e, desc: '최고 방어력 네더라이트 부츠 (방어력 +4)' },
 
-                { id: 'dia_helmet', cat: 'armor', slot: 'helmet', name: '다이아몬드 투구', icon: 'dia_helmet', currency: 'normal', cost: 3, armorVal: 2, tierColor: 0x38bdf8, desc: '단단한 다이아 투구 (방어력 +2)' },
-                { id: 'dia_chest', cat: 'armor', slot: 'chest', name: '다이아몬드 흉갑', icon: 'dia_chest', currency: 'normal', cost: 4, armorVal: 4, tierColor: 0x38bdf8, desc: '단단한 다이아 흉갑 (방어력 +4)' },
-                { id: 'dia_legs', cat: 'armor', slot: 'leggings', name: '다이아몬드 레깅스', icon: 'dia_legs', currency: 'normal', cost: 3, armorVal: 3, tierColor: 0x38bdf8, desc: '단단한 다이아 레깅스 (방어력 +3)' },
-                { id: 'dia_boots', cat: 'armor', slot: 'boots', name: '다이아몬드 부츠', icon: 'dia_boots', currency: 'normal', cost: 3, armorVal: 2, tierColor: 0x38bdf8, desc: '단단한 다이아 부츠 (방어력 +2)' },
+                { id: 'iron_helmet', cat: 'armor', slot: 'helmet', name: '철 투구', icon: 'iron_helmet', currency: 'normal', cost: 2, armorVal: 3, tierColor: 0xd4d4d8, desc: '실속형 철 투구 (방어력 +3)' },
+                { id: 'iron_chest', cat: 'armor', slot: 'chest', name: '철 흉갑', icon: 'iron_chest', currency: 'normal', cost: 3, armorVal: 5, tierColor: 0xd4d4d8, desc: '실속형 철 흉갑 (방어력 +5)' },
+                { id: 'iron_legs', cat: 'armor', slot: 'leggings', name: '철 레깅스', icon: 'iron_legs', currency: 'normal', cost: 2, armorVal: 4, tierColor: 0xd4d4d8, desc: '실속형 철 레깅스 (방어력 +4)' },
+                { id: 'iron_boots', cat: 'armor', slot: 'boots', name: '철 부츠', icon: 'iron_boots', currency: 'normal', cost: 2, armorVal: 3, tierColor: 0xd4d4d8, desc: '실속형 철 부츠 (방어력 +3)' },
 
-                { id: 'iron_helmet', cat: 'armor', slot: 'helmet', name: '철 투구', icon: 'iron_helmet', currency: 'normal', cost: 2, armorVal: 2, tierColor: 0xd4d4d8, desc: '튼튼한 철 투구 (방어력 +2)' },
-                { id: 'iron_chest', cat: 'armor', slot: 'chest', name: '철 흉갑', icon: 'iron_chest', currency: 'normal', cost: 3, armorVal: 3, tierColor: 0xd4d4d8, desc: '튼튼한 철 흉갑 (방어력 +3)' },
-                { id: 'iron_legs', cat: 'armor', slot: 'leggings', name: '철 레깅스', icon: 'iron_legs', currency: 'normal', cost: 2, armorVal: 3, tierColor: 0xd4d4d8, desc: '튼튼한 철 레깅스 (방어력 +3)' },
-                { id: 'iron_boots', cat: 'armor', slot: 'boots', name: '철 부츠', icon: 'iron_boots', currency: 'normal', cost: 2, armorVal: 2, tierColor: 0xd4d4d8, desc: '튼튼한 철 부츠 (방어력 +2)' },
+                { id: 'dia_helmet', cat: 'armor', slot: 'helmet', name: '다이아몬드 투구', icon: 'dia_helmet', currency: 'normal', cost: 3, armorVal: 2, tierColor: 0x38bdf8, desc: '비싼 다이아 투구 (방어력 +2)' },
+                { id: 'dia_chest', cat: 'armor', slot: 'chest', name: '다이아몬드 흉갑', icon: 'dia_chest', currency: 'normal', cost: 4, armorVal: 4, tierColor: 0x38bdf8, desc: '비싼 다이아 흉갑 (방어력 +4)' },
+                { id: 'dia_legs', cat: 'armor', slot: 'leggings', name: '다이아몬드 레깅스', icon: 'dia_legs', currency: 'normal', cost: 3, armorVal: 3, tierColor: 0x38bdf8, desc: '비싼 다이아 레깅스 (방어력 +3)' },
+                { id: 'dia_boots', cat: 'armor', slot: 'boots', name: '다이아몬드 부츠', icon: 'dia_boots', currency: 'normal', cost: 3, armorVal: 2, tierColor: 0x38bdf8, desc: '비싼 다이아 부츠 (방어력 +2)' },
 
-                { id: 'nether_helmet', cat: 'armor', slot: 'helmet', name: '네더라이트 투구', icon: 'nether_helmet', currency: 'normal', cost: 1, armorVal: 2, tierColor: 0x44403c, desc: '네더라이트 투구 (방어력 +2)' },
-                { id: 'nether_chest', cat: 'armor', slot: 'chest', name: '네더라이트 흉갑', icon: 'nether_chest', currency: 'normal', cost: 1, armorVal: 3, tierColor: 0x44403c, desc: '네더라이트 흉갑 (방어력 +3)' },
-                { id: 'nether_legs', cat: 'armor', slot: 'leggings', name: '네더라이트 레깅스', icon: 'nether_legs', currency: 'normal', cost: 1, armorVal: 3, tierColor: 0x44403c, desc: '네더라이트 레깅스 (방어력 +3)' },
-                { id: 'nether_boots', cat: 'armor', slot: 'boots', name: '네더라이트 부츠', icon: 'nether_boots', currency: 'normal', cost: 1, armorVal: 2, tierColor: 0x57534e, desc: '네더라이트 부츠 (방어력 +2)' },
+                { id: 'leather_helmet', cat: 'armor', slot: 'helmet', name: '가죽 모자', icon: 'leather_helmet', currency: 'golden', cost: 2, armorVal: 1, tierColor: 0x8b5a2b, desc: '황금 물병 과소비 가죽 모자 (방어력 +1)' },
+                { id: 'leather_chest', cat: 'armor', slot: 'chest', name: '가죽 갑바', icon: 'leather_chest', currency: 'golden', cost: 3, armorVal: 2, tierColor: 0x8b5a2b, desc: '황금 물병 과소비 가죽 갑바 (방어력 +2)' },
+                { id: 'leather_legs', cat: 'armor', slot: 'leggings', name: '가죽 바지', icon: 'leather_legs', currency: 'golden', cost: 2, armorVal: 2, tierColor: 0x8b5a2b, desc: '황금 물병 과소비 가죽 바지 (방어력 +2)' },
+                { id: 'leather_boots', cat: 'armor', slot: 'boots', name: '가죽 신발', icon: 'leather_boots', currency: 'golden', cost: 2, armorVal: 1, tierColor: 0x8b5a2b, desc: '황금 물병 과소비 가죽 신발 (방어력 +1)' },
 
                 { id: 'heal_potion', cat: 'consumable', name: '치유의 물약', icon: 'heal_potion', currency: 'normal', cost: 1, type: 'potion', desc: '우클릭 시 체력 2칸(4 HP) 즉시 회복' },
                 { id: 'golden_apple', cat: 'consumable', name: '황금 사과', icon: 'golden_apple', currency: 'normal', cost: 1, type: 'gapple', desc: '체력 2칸 회복 + 노란색 흡수 하트 2칸 부여' },
@@ -1723,6 +1722,7 @@
 
                 if (item.type === 'sword') {
                     const bladeColor = item.id === 'wood_sword' ? 0xb4834d :
+                                       item.id === 'iron_sword' ? 0xd4d4d8 :
                                        item.id === 'dia_sword' ? 0x38bdf8 : 0x57534e;
                     const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), new THREE.MeshLambertMaterial({ color: 0x5c3a1a }));
                     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.05), new THREE.MeshLambertMaterial({ color: 0x784b23 }));
@@ -1736,6 +1736,7 @@
                     g.add(pommel, grip, guard, blade, tip);
                 } else if (item.type === 'axe') {
                     const headColor = item.id === 'wood_axe' ? 0xb4834d :
+                                      item.id === 'iron_axe' ? 0xd4d4d8 :
                                       item.id === 'dia_axe' ? 0x38bdf8 : 0x57534e;
                     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.78, 0.05), new THREE.MeshLambertMaterial({ color: 0x784b23 }));
                     handle.position.y = 0.36;
@@ -3152,10 +3153,7 @@
                 player.shieldItem = null;
                 player.shieldBlocking = false;
                 player.activeCourse = null;
-                player.hotbar = [
-                    { id: 'nether_sword', cat: 'weapon', name: '네더라이트 검', icon: 'nether_sword', currency: 'normal', cost: 1, type: 'sword', damage: 6, cooldown: 0.35, knockback: 4.8, desc: '기본 지급 네더라이트 검 (공격력 6)', count: 1 },
-                    null, null, null, null, null, null, null, null
-                ];
+                player.hotbar = [null, null, null, null, null, null, null, null, null];
                 player.selectedSlot = 0;
 
                 pressurePlates.forEach((p) => { p.claimed = false; });
@@ -3398,7 +3396,7 @@
                 if (player.attackCooldown > 0) return;
 
                 const held = player.hotbar[player.selectedSlot];
-                const dmg = (held && held.damage) ? held.damage : 2;
+                const dmg = (held && held.damage) ? held.damage : 1;
                 const cd = (held && held.cooldown) ? held.cooldown : 0.35;
                 const kbForce = (held && held.knockback) ? held.knockback : 4.2;
                 player.attackCooldown = cd;

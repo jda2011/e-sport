@@ -2357,6 +2357,81 @@
                         }
                     },
 
+                    registerPeerConn(conn) {
+                        if (!conn) return;
+                        const peerKey = conn.peer || ('c_' + Math.random().toString(36).slice(2, 8));
+                        this.conns.set(peerKey, conn);
+
+                        conn.on('open', () => {
+                            const badge = document.getElementById('mp-status-badge');
+                            if (badge) {
+                                badge.textContent = this.isHost
+                                    ? `● 방장 호스트 연결됨 (방: ${this.roomId})`
+                                    : `● 멀티 서버 연결 완료 (방: ${this.roomId})`;
+                            }
+                            // 방장이면 기존 접속자 상태를 새 접속자에게 즉시 전달
+                            if (this.isHost) {
+                                Object.entries(this.remotePlayers).forEach(([rid, rdata]) => {
+                                    try {
+                                        conn.send({ kind: 'state', senderId: rid, payload: rdata });
+                                    } catch (e) {}
+                                });
+                            }
+                        });
+
+                        conn.on('data', (data) => {
+                            this.handleIncomingPacket(data, peerKey);
+                        });
+
+                        const cleanup = () => {
+                            this.conns.delete(peerKey);
+                            if (conn.metadata && conn.metadata.senderUid) {
+                                delete this.remotePlayers[conn.metadata.senderUid];
+                                this.pruneAndRender();
+                            }
+                        };
+                        conn.on('close', cleanup);
+                        conn.on('error', cleanup);
+                    },
+
+                    handleIncomingPacket(msg, fromPeerKey = null) {
+                        if (!msg || !msg.senderId || msg.senderId === this.uid) return;
+
+                        if (fromPeerKey && this.conns.has(fromPeerKey)) {
+                            const srcConn = this.conns.get(fromPeerKey);
+                            if (srcConn) srcConn.metadata = { senderUid: msg.senderId };
+                        }
+
+                        // 방장 호스트는 수신한 패킷을 다른 모든 연결된 클라이언트에게 중계
+                        if (this.isHost && fromPeerKey) {
+                            this.conns.forEach((c, key) => {
+                                if (key !== fromPeerKey && c.open) {
+                                    try { c.send(msg); } catch (e) {}
+                                }
+                            });
+                        }
+
+                        if (msg.kind === 'state' && msg.payload) {
+                            this.remotePlayers[msg.senderId] = { ...msg.payload, updatedAt: Date.now() };
+                            this.pruneAndRender();
+                        } else if (msg.kind === 'event' && msg.payload) {
+                            if (msg.eventId && this.seenEventIds.has(msg.eventId)) return;
+                            if (msg.eventId) {
+                                this.seenEventIds.add(msg.eventId);
+                                if (this.seenEventIds.size > 300) {
+                                    const firstKey = this.seenEventIds.values().next().value;
+                                    this.seenEventIds.delete(firstKey);
+                                }
+                            }
+                            if (typeof window.handleRemoteEvent === 'function') {
+                                window.handleRemoteEvent(msg.payload);
+                            }
+                        } else if (msg.kind === 'leave') {
+                            delete this.remotePlayers[msg.senderId];
+                            this.pruneAndRender();
+                        }
+                    },
+
                     broadcastPacket(pkt) {
                         if (this.channel) {
                             try { this.channel.postMessage(pkt); } catch (e) {}

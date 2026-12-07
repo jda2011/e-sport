@@ -1886,7 +1886,10 @@
                             labelText,
                             heldItemId: null,
                             targetPos: new THREE.Vector3(data.x || 0, data.y || 1.65, data.z || 4),
+                            velVec: new THREE.Vector3(data.vx || 0, 0, data.vz || 0),
                             targetYaw: data.yaw || 0,
+                            targetPitch: data.pitch || 0,
+                            isSneaking: !!data.isSneaking,
                             speed: 0,
                             swing: 0
                         };
@@ -1902,7 +1905,10 @@
 
                     entry.group.userData.shirtMat.color.setHex(colorHex);
                     entry.targetPos.set(data.x || 0, data.y || 1.65, data.z || 4);
+                    entry.velVec.set(data.vx || 0, 0, data.vz || 0);
                     entry.targetYaw = data.yaw || 0;
+                    entry.targetPitch = data.pitch || 0;
+                    entry.isSneaking = !!data.isSneaking;
                     entry.speed = data.speed || 0;
                     if (typeof data.swing === 'number' && data.swing > entry.swing) {
                         entry.swing = data.swing;
@@ -1967,7 +1973,14 @@
             window.handleRemoteEvent = function (ev) {
                 if (ev.type === 'chat' && ev.text) {
                     addChatMessage(ev.text, ev.colorClass || 'text-zinc-100');
+                } else if (ev.type === 'swing' && ev.senderUid) {
+                    const entry = remoteAvatarMeshes.get(ev.senderUid);
+                    if (entry) entry.swing = 1.0;
                 } else if (ev.type === 'arrow') {
+                    if (ev.senderUid) {
+                        const entry = remoteAvatarMeshes.get(ev.senderUid);
+                        if (entry) entry.swing = 1.0;
+                    }
                     spawnRemoteArrowVisual(ev.px, ev.py, ev.pz, ev.vx, ev.vy, ev.vz);
                 } else if (ev.type === 'attack' && window.MultiplayerBridge && ev.targetUid === window.MultiplayerBridge.uid) {
                     if (typeof ev.kbX === 'number' && typeof ev.kbZ === 'number') {
@@ -2099,6 +2112,7 @@
                 if (window.MultiplayerBridge) {
                     window.MultiplayerBridge.sendEvent({
                         type: 'arrow',
+                        senderUid: window.MultiplayerBridge.uid,
                         px: Number(startPos.x.toFixed(2)),
                         py: Number(startPos.y.toFixed(2)),
                         pz: Number(startPos.z.toFixed(2)),
@@ -2588,29 +2602,6 @@
                             senderId: this.uid,
                             payload: stateObj
                         });
-                    },
-
-                    pruneAndRender() {
-                        const now = Date.now();
-                        Object.keys(this.remotePlayers).forEach((id) => {
-                            if (now - (this.remotePlayers[id].updatedAt || 0) > 15000) {
-                                delete this.remotePlayers[id];
-                            }
-                        });
-                        if (typeof window.syncRemoteAvatars === 'function') {
-                            window.syncRemoteAvatars(this.remotePlayers);
-                        }
-                        this.syncOnlineHud();
-                    },
-
-                    pushState(stateObj) {
-                        this.lastLocalState = stateObj;
-                        this.broadcastPacket({
-                            kind: 'state',
-                            senderId: this.uid,
-                            payload: stateObj
-                        });
-                        this.pruneAndRender();
                     },
 
                     sendEvent(evObj) {
@@ -3303,36 +3294,78 @@
                     return;
                 }
                 player.swingProgress = 1.0;
+                if (window.MultiplayerBridge) {
+                    window.MultiplayerBridge.sendEvent({
+                        type: 'swing',
+                        senderUid: window.MultiplayerBridge.uid
+                    });
+                }
                 if (player.attackCooldown > 0) return;
 
                 const held = player.hotbar[player.selectedSlot];
                 const dmg = (held && held.damage) ? held.damage : 2;
-                player.attackCooldown = (held && held.cooldown) ? held.cooldown : 0.4;
+                const cd = (held && held.cooldown) ? held.cooldown : 0.35;
+                const kbForce = (held && held.knockback) ? held.knockback : 4.2;
+                player.attackCooldown = cd;
 
-                const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-                const kbForce = (held && held.knockback) ? held.knockback : 4.5;
+                // 전방 근접 타격 판정 (거리 4.2m 이내, 시야 전방 콘 판정)
+                const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).normalize();
+                let closestUid = null;
+                let closestDist = 4.2;
+
                 remoteAvatarMeshes.forEach((entry, uid) => {
                     if (!entry.group.visible) return;
-                    const toTarget = new THREE.Vector3(
-                        entry.group.position.x - player.x,
-                        0,
-                        entry.group.position.z - player.z
-                    );
-                    const dist = toTarget.length();
-                    if (dist <= 3.8 && dist > 0.01 && forward.dot(toTarget.normalize()) > 0.45) {
-                        playGameSound('hurt');
-                        if (window.MultiplayerBridge) {
-                            const kbDir = toTarget.normalize();
-                            window.MultiplayerBridge.sendEvent({
-                                type: 'attack',
-                                targetUid: uid,
-                                attackerName: player.name,
-                                damage: dmg,
-                                kbX: kbDir.x * kbForce,
-                                kbZ: kbDir.z * kbForce
-                            });
+                    const dx = entry.group.position.x - player.x;
+                    const dy = entry.group.position.y - player.y;
+                    const dz = entry.group.position.z - player.z;
+                    const horizDist = Math.hypot(dx, dz);
+                    if (horizDist <= closestDist && Math.abs(dy) <= 2.2) {
+                        const toTarget = new THREE.Vector3(dx, 0, dz).normalize();
+                        if (forward.dot(toTarget) >= 0.45) {
+                            closestDist = horizDist;
+                            closestUid = uid;
                         }
                     }
+                });
+
+                if (closestUid && window.MultiplayerBridge) {
+                    playGameSound('hurt');
+                    window.MultiplayerBridge.sendEvent({
+                        type: 'attack',
+                        targetUid: closestUid,
+                        attackerName: player.name,
+                        damage: dmg,
+                        kbX: forward.x * kbForce,
+                        kbZ: forward.z * kbForce
+                    });
+                }
+            }
+
+            function flushLocalStateNow() {
+                if (!window.MultiplayerBridge) return;
+                const heldItemNow = player.hotbar[player.selectedSlot];
+                const isSneakingNow = (keys['ShiftLeft'] || keys['ShiftRight']) && !player.flyMode;
+                const walkSpeedNow = Math.hypot(player.vx, player.vz);
+                window.MultiplayerBridge.pushState({
+                    name: player.name,
+                    team: player.team,
+                    devMode: player.devMode,
+                    isInvisible: player.isInvisible,
+                    isDead: player.isDead,
+                    isSpectator: player.isSpectator,
+                    isSneaking: isSneakingNow,
+                    hasShield: player.hasShield,
+                    shieldBlocking: player.shieldBlocking,
+                    heldId: heldItemNow ? heldItemNow.id : null,
+                    speed: Number(walkSpeedNow.toFixed(2)),
+                    vx: Number(player.vx.toFixed(2)),
+                    vz: Number(player.vz.toFixed(2)),
+                    swing: Number(player.swingProgress.toFixed(2)),
+                    x: Number(player.x.toFixed(2)),
+                    y: Number(player.y.toFixed(2)),
+                    z: Number(player.z.toFixed(2)),
+                    yaw: Number(player.yaw.toFixed(3)),
+                    pitch: Number(player.pitch.toFixed(3))
                 });
             }
 
@@ -4234,25 +4267,66 @@
                 updatePhysics(dt);
                 updateArrows(dt);
 
-                // 다른 플레이어 60fps 위치/시선 부드러운 보간 및 팔다리 애니메이션
-                const lerpFactor = Math.min(1, dt * 18);
+                // 다른 플레이어 60fps 예측 이동 + 초고속 보간 및 팔다리·고개·숙이기·공격 액션 애니메이션
+                const lerpFactor = Math.min(1, dt * 28);
                 remoteAvatarMeshes.forEach((entry) => {
                     if (!entry.group.visible) return;
+                    const prevX = entry.group.position.x;
+                    const prevZ = entry.group.position.z;
+                    if (entry.velVec) {
+                        entry.targetPos.x += entry.velVec.x * dt * 0.65;
+                        entry.targetPos.z += entry.velVec.z * dt * 0.65;
+                    }
                     entry.group.position.lerp(entry.targetPos, lerpFactor);
+                    const actualMoveSpeed = dt > 0 ? Math.hypot(entry.group.position.x - prevX, entry.group.position.z - prevZ) / dt : 0;
+                    const animSpeed = Math.max(entry.speed || 0, actualMoveSpeed);
+
                     let diffYaw = entry.targetYaw - entry.group.rotation.y;
                     while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
                     while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
                     entry.group.rotation.y += diffYaw * lerpFactor;
 
-                    if (entry.swing > 0) entry.swing = Math.max(0, entry.swing - dt * 5.2);
-                    const rSwing = entry.swing * 1.15;
-                    const rWave = entry.speed > 0.25 ? Math.sin(now * 0.012) * 0.55 : 0;
+                    if (entry.swing > 0) entry.swing = Math.max(0, entry.swing - dt * 4.2);
+                    const rSwing = entry.swing * 1.35;
+                    const isSprintingRemote = animSpeed > 6.0;
+                    const waveFreq = isSprintingRemote ? 0.017 : 0.012;
+                    const waveAmp = animSpeed > 0.18 ? Math.min(0.85, (animSpeed / 5.5) * 0.65) : 0;
+                    const rWave = waveAmp > 0 ? Math.sin(now * waveFreq) * waveAmp : 0;
                     const rud = entry.group.userData;
-                    rud.leftLeg.rotation.x = rWave;
-                    rud.rightLeg.rotation.x = -rWave;
-                    rud.rightArmPivot.rotation.x = rWave + rSwing;
-                    if (!rud.thirdPersonShield.visible || rud.leftArmPivot.rotation.x < 0.5) {
-                        rud.leftArmPivot.rotation.x = -rWave;
+
+                    if (entry.isSneaking) {
+                        rud.torso.position.set(0, 0.86, -0.06);
+                        rud.torso.rotation.x = -0.42;
+                        rud.head.position.set(0, 1.32, -0.16);
+                        rud.head.rotation.x = (entry.targetPitch || 0) - 0.12;
+                        rud.leftLeg.position.set(-0.13, 0.30, 0.08);
+                        rud.rightLeg.position.set(0.13, 0.30, 0.08);
+                        rud.leftLeg.rotation.x = rWave * 0.6 + 0.18;
+                        rud.rightLeg.rotation.x = -rWave * 0.6 + 0.18;
+                        rud.rightArmPivot.position.set(0.36, 1.14, -0.10);
+                        rud.leftArmPivot.position.set(-0.36, 1.14, -0.10);
+                    } else {
+                        rud.torso.position.set(0, 0.99, 0);
+                        rud.torso.rotation.x = 0;
+                        rud.head.position.set(0, 1.50, 0);
+                        rud.head.rotation.x = entry.targetPitch || 0;
+                        rud.leftLeg.position.set(-0.13, 0.33, 0);
+                        rud.rightLeg.position.set(0.13, 0.33, 0);
+                        rud.leftLeg.rotation.x = rWave;
+                        rud.rightLeg.rotation.x = -rWave;
+                        rud.rightArmPivot.position.set(0.36, 1.28, 0);
+                        rud.leftArmPivot.position.set(-0.36, 1.28, 0);
+                    }
+
+                    if (entry.heldItemId === 'bow') {
+                        rud.rightArmPivot.rotation.x = Math.PI / 2 - (entry.targetPitch || 0) + rSwing * 0.3;
+                        rud.leftArmPivot.rotation.x = Math.PI / 2 - (entry.targetPitch || 0);
+                        rud.leftArmPivot.rotation.y = -0.35;
+                    } else {
+                        rud.rightArmPivot.rotation.x = rWave + rSwing;
+                        if (!rud.thirdPersonShield.visible || rud.leftArmPivot.rotation.x < 0.5) {
+                            rud.leftArmPivot.rotation.x = -rWave;
+                        }
                     }
                 });
 
@@ -4369,28 +4443,9 @@
                 }
 
                 netSyncAccum += dt;
-                if (netSyncAccum >= 0.05) {
+                if (netSyncAccum >= 0.025) {
                     netSyncAccum = 0;
-                    if (window.MultiplayerBridge) {
-                        const heldItemNow = player.hotbar[player.selectedSlot];
-                        window.MultiplayerBridge.pushState({
-                            name: player.name,
-                            team: player.team,
-                            devMode: player.devMode,
-                            isInvisible: player.isInvisible,
-                            isDead: player.isDead,
-                            isSpectator: player.isSpectator,
-                            hasShield: player.hasShield,
-                            shieldBlocking: player.shieldBlocking,
-                            heldId: heldItemNow ? heldItemNow.id : null,
-                            speed: Number(walkSpeed.toFixed(2)),
-                            swing: Number(player.swingProgress.toFixed(2)),
-                            x: Number(player.x.toFixed(2)),
-                            y: Number(player.y.toFixed(2)),
-                            z: Number(player.z.toFixed(2)),
-                            yaw: Number(player.yaw.toFixed(3))
-                        });
-                    }
+                    flushLocalStateNow();
                 }
 
                 hudSyncAccum += dt;

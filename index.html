@@ -1873,9 +1873,11 @@
 
                     if (!entry) {
                         const grp = createSteveAvatarGroup(colorHex);
+                        grp.traverse((obj) => { obj.frustumCulled = false; });
                         const nameplate = createNameplateSprite(labelText);
+                        nameplate.frustumCulled = false;
                         grp.add(nameplate);
-                        grp.position.set(data.x || 0, data.y || 1.5, data.z || 4);
+                        grp.position.set(data.x || 0, data.y || 1.65, data.z || 4);
                         grp.rotation.y = data.yaw || 0;
                         scene.add(grp);
                         entry = {
@@ -1883,7 +1885,7 @@
                             nameplate,
                             labelText,
                             heldItemId: null,
-                            targetPos: new THREE.Vector3(data.x || 0, data.y || 1.5, data.z || 4),
+                            targetPos: new THREE.Vector3(data.x || 0, data.y || 1.65, data.z || 4),
                             targetYaw: data.yaw || 0,
                             speed: 0,
                             swing: 0
@@ -1892,13 +1894,14 @@
                     } else if (entry.labelText !== labelText) {
                         entry.group.remove(entry.nameplate);
                         const newPlate = createNameplateSprite(labelText);
+                        newPlate.frustumCulled = false;
                         entry.group.add(newPlate);
                         entry.nameplate = newPlate;
                         entry.labelText = labelText;
                     }
 
                     entry.group.userData.shirtMat.color.setHex(colorHex);
-                    entry.targetPos.set(data.x || 0, data.y || 1.5, data.z || 4);
+                    entry.targetPos.set(data.x || 0, data.y || 1.65, data.z || 4);
                     entry.targetYaw = data.yaw || 0;
                     entry.speed = data.speed || 0;
                     if (typeof data.swing === 'number' && data.swing > entry.swing) {
@@ -2336,7 +2339,25 @@
                                 this.isHost = true;
                                 if (badge) badge.textContent = `● 방장 호스트 연결됨 (방: ${this.roomId})`;
                                 this.syncOnlineHud();
-                            });
+                            // 연결 성립 즉시 내 최신 위치와 상태를 상대방에게 즉시 발송 + 상대 상태 요청
+                            const sendImmediateHandshake = () => {
+                                if (!conn.open) return;
+                                try {
+                                    conn.send({ kind: 'sync-req', senderId: this.uid });
+                                    if (this.lastLocalState) {
+                                        conn.send({ kind: 'state', senderId: this.uid, payload: this.lastLocalState });
+                                    }
+                                    if (this.isHost) {
+                                        Object.entries(this.remotePlayers).forEach(([rid, rdata]) => {
+                                            conn.send({ kind: 'state', senderId: rid, payload: rdata });
+                                        });
+                                    }
+                                } catch (e) {}
+                            };
+                            sendImmediateHandshake();
+                            setTimeout(sendImmediateHandshake, 250);
+                            setTimeout(sendImmediateHandshake, 700);
+                        });
 
                             hostPeer.on('connection', (conn) => {
                                 this.registerPeerConn(conn);
@@ -2437,20 +2458,20 @@
                     },
 
                     handleIncomingPacket(msg, fromPeerKey = null) {
-                        if (!msg || !msg.senderId || msg.senderId === this.uid) return;
-
-                        if (fromPeerKey && this.conns.has(fromPeerKey)) {
-                            const srcConn = this.conns.get(fromPeerKey);
-                            if (srcConn) srcConn.metadata = { senderUid: msg.senderId };
-                        }
-
-                        // 방장 호스트는 수신한 패킷을 다른 모든 연결된 클라이언트에게 중계
-                        if (this.isHost && fromPeerKey) {
-                            this.conns.forEach((c, key) => {
-                                if (key !== fromPeerKey && c.open) {
-                                    try { c.send(msg); } catch (e) {}
-                                }
-                            });
+                        if (msg.kind === 'sync-req') {
+                            if (this.lastLocalState) {
+                                this.broadcastPacket({
+                                    kind: 'state',
+                                    senderId: this.uid,
+                                    payload: this.lastLocalState
+                                });
+                            }
+                            if (this.isHost) {
+                                Object.entries(this.remotePlayers).forEach(([rid, rdata]) => {
+                                    this.broadcastPacket({ kind: 'state', senderId: rid, payload: rdata });
+                                });
+                            }
+                            return;
                         }
 
                         if (msg.kind === 'state' && msg.payload) {
@@ -3319,11 +3340,33 @@
                 const nick = document.getElementById('nickname-input').value.trim();
                 const roomVal = (roomCodeInput.value.trim() || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
                 player.name = nick || '스티브';
-                teleportPlayer(0, 1.65, 4, 0);
+                // 여러 명이 동시에 접속해도 정확히 같은 좌표에 겹쳐 보이지 않도록 반경 1.8m 원형 분산 스폰
+                const spawnAngle = Math.random() * Math.PI * 2;
+                const spawnX = Number((Math.cos(spawnAngle) * 1.8).toFixed(2));
+                const spawnZ = Number((3.6 + Math.sin(spawnAngle) * 1.2).toFixed(2));
+                teleportPlayer(spawnX, 1.65, spawnZ, Math.atan2(spawnX, spawnZ));
                 canvas.focus();
 
                 if (window.MultiplayerBridge) {
                     window.MultiplayerBridge.init(roomVal);
+                    // 입장 직후 초기 좌표 상태를 즉시 캐싱하여 첫 연결 핸드셰이크에서 바로 전송되도록 보장
+                    window.MultiplayerBridge.pushState({
+                        name: player.name,
+                        team: player.team,
+                        devMode: player.devMode,
+                        isInvisible: player.isInvisible,
+                        isDead: player.isDead,
+                        isSpectator: player.isSpectator,
+                        hasShield: player.hasShield,
+                        shieldBlocking: player.shieldBlocking,
+                        heldId: null,
+                        speed: 0,
+                        swing: 0,
+                        x: player.x,
+                        y: player.y,
+                        z: player.z,
+                        yaw: player.yaw
+                    });
                 }
 
                 updateHUD();

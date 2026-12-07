@@ -7,6 +7,140 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        window.__CloudRealtime = {
+            ready: false,
+            appId: typeof __app_id !== 'undefined' ? __app_id : 'default-app-id',
+            db: null,
+            auth: null,
+            user: null,
+            unsubPlayers: null,
+            unsubEvents: null,
+            lastWriteMs: 0,
+            joinedAtMs: Date.now(),
+
+            async boot() {
+                try {
+                    if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
+                    const cfg = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+                    const app = initializeApp(cfg);
+                    this.db = getFirestore(app);
+                    this.auth = getAuth(app);
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(this.auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(this.auth);
+                    }
+                    this.user = this.auth.currentUser;
+                    this.ready = Boolean(this.user && this.db);
+                    if (this.ready && window.MultiplayerBridge && window.MultiplayerBridge.roomId) {
+                        this.subscribeRoom(window.MultiplayerBridge.roomId);
+                    }
+                } catch (err) {
+                    console.warn('CloudRealtime init fallback:', err);
+                }
+            },
+
+            subscribeRoom(roomId) {
+                if (!this.ready || !this.user || !this.db) return;
+                this.cleanup();
+                this.joinedAtMs = Date.now() - 3000;
+                const safeRoom = (roomId || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
+                const playersCol = collection(this.db, 'artifacts', this.appId, 'public', 'data', `mc_players_${safeRoom}`);
+                const eventsCol = collection(this.db, 'artifacts', this.appId, 'public', 'data', `mc_events_${safeRoom}`);
+
+                this.unsubPlayers = onSnapshot(playersCol, (snap) => {
+                    if (!window.MultiplayerBridge) return;
+                    const myUid = window.MultiplayerBridge.uid;
+                    const now = Date.now();
+                    let changed = false;
+                    snap.forEach((docSnap) => {
+                        const d = docSnap.data();
+                        if (!d || docSnap.id === myUid) return;
+                        if (now - (d.updatedAt || 0) > 15000) return;
+                        const isNew = !window.MultiplayerBridge.remotePlayers[docSnap.id];
+                        window.MultiplayerBridge.remotePlayers[docSnap.id] = { ...d, updatedAt: now };
+                        if (isNew) changed = true;
+                    });
+                    if (changed) {
+                        window.MultiplayerBridge.pruneAndRender();
+                    } else if (typeof window.syncRemoteAvatars === 'function') {
+                        window.syncRemoteAvatars(window.MultiplayerBridge.remotePlayers);
+                        window.MultiplayerBridge.syncOnlineHud();
+                    }
+                }, (err) => {
+                    console.warn('players snapshot error:', err);
+                });
+
+                this.unsubEvents = onSnapshot(eventsCol, (snap) => {
+                    if (!window.MultiplayerBridge) return;
+                    snap.docChanges().forEach((chg) => {
+                        if (chg.type !== 'added') return;
+                        const ev = chg.doc.data();
+                        if (!ev || ev.senderId === window.MultiplayerBridge.uid) return;
+                        if ((ev.createdAt || 0) < this.joinedAtMs) return;
+                        if (ev.eventId && window.MultiplayerBridge.seenEventIds.has(ev.eventId)) return;
+                        if (ev.eventId) window.MultiplayerBridge.seenEventIds.add(ev.eventId);
+                        if (typeof window.handleRemoteEvent === 'function') {
+                            window.handleRemoteEvent(ev.payload);
+                        }
+                    });
+                }, (err) => {
+                    console.warn('events snapshot error:', err);
+                });
+
+                if (window.MultiplayerBridge && window.MultiplayerBridge.lastLocalState) {
+                    this.pushState(safeRoom, window.MultiplayerBridge.uid, window.MultiplayerBridge.lastLocalState, true);
+                }
+            },
+
+            async pushState(roomId, myUid, stateObj, force = false) {
+                if (!this.ready || !this.user || !this.db) return;
+                const now = Date.now();
+                if (!force && now - this.lastWriteMs < 110) return;
+                this.lastWriteMs = now;
+                const safeRoom = (roomId || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
+                try {
+                    const pDoc = doc(this.db, 'artifacts', this.appId, 'public', 'data', `mc_players_${safeRoom}`, myUid);
+                    await setDoc(pDoc, { ...stateObj, updatedAt: now });
+                } catch (err) {}
+            },
+
+            async sendEvent(roomId, myUid, eventId, payloadObj) {
+                if (!this.ready || !this.user || !this.db) return;
+                const safeRoom = (roomId || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
+                try {
+                    const eCol = collection(this.db, 'artifacts', this.appId, 'public', 'data', `mc_events_${safeRoom}`);
+                    await addDoc(eCol, {
+                        senderId: myUid,
+                        eventId,
+                        payload: payloadObj,
+                        createdAt: Date.now()
+                    });
+                } catch (err) {}
+            },
+
+            async leaveRoom(roomId, myUid) {
+                if (!this.ready || !this.user || !this.db) return;
+                const safeRoom = (roomId || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
+                try {
+                    const pDoc = doc(this.db, 'artifacts', this.appId, 'public', 'data', `mc_players_${safeRoom}`, myUid);
+                    await deleteDoc(pDoc);
+                } catch (err) {}
+            },
+
+            cleanup() {
+                if (this.unsubPlayers) { try { this.unsubPlayers(); } catch (e) {} this.unsubPlayers = null; }
+                if (this.unsubEvents) { try { this.unsubEvents(); } catch (e) {} this.unsubEvents = null; }
+            }
+        };
+
+        window.__CloudRealtime.boot();
+    </script>
     <style>
         * {
             user-select: none;
@@ -2338,8 +2472,13 @@
 
                         this._pruneTimer = setInterval(() => this.pruneAndRender(), 1000);
 
+                        if (window.__CloudRealtime && window.__CloudRealtime.ready) {
+                            window.__CloudRealtime.subscribeRoom(this.roomId);
+                            if (badge) badge.textContent = `● 클라우드 멀티 서버 연결됨 (방: ${this.roomId})`;
+                        }
+
                         if (typeof Peer === 'undefined') {
-                            if (badge) badge.textContent = `● 로컬 멀티 연결됨 (방: ${this.roomId})`;
+                            if (badge) badge.textContent = `● 멀티 서버 연결됨 (방: ${this.roomId})`;
                             return;
                         }
 
@@ -2453,7 +2592,8 @@
                         if (!onlineBadge) return;
                         const total = 1 + Object.keys(this.remotePlayers).length;
                         const openCount = Array.from(this.conns.values()).filter((c) => c && c.open).length;
-                        const roleTag = this.isHost ? '방장' : (openCount > 0 ? '연결됨' : '연결중');
+                        const cloudOk = Boolean(window.__CloudRealtime && window.__CloudRealtime.ready);
+                        const roleTag = cloudOk ? '클라우드 연결' : (this.isHost ? '방장' : (openCount > 0 ? '연결됨' : '대기'));
                         onlineBadge.textContent = `접속 ${total}명 (${roleTag})`;
                     },
 
@@ -2602,19 +2742,30 @@
                             senderId: this.uid,
                             payload: stateObj
                         });
+                        if (window.__CloudRealtime && window.__CloudRealtime.ready) {
+                            window.__CloudRealtime.pushState(this.roomId, this.uid, stateObj, false);
+                        }
                     },
 
                     sendEvent(evObj) {
+                        const evId = this.uid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
                         this.broadcastPacket({
                             kind: 'event',
-                            eventId: this.uid + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                            eventId: evId,
                             senderId: this.uid,
                             payload: evObj
                         });
+                        if (window.__CloudRealtime && window.__CloudRealtime.ready) {
+                            window.__CloudRealtime.sendEvent(this.roomId, this.uid, evId, evObj);
+                        }
                     },
 
                     leaveRoom() {
                         this.broadcastPacket({ kind: 'leave', senderId: this.uid });
+                        if (window.__CloudRealtime && window.__CloudRealtime.ready) {
+                            window.__CloudRealtime.leaveRoom(this.roomId, this.uid);
+                            window.__CloudRealtime.cleanup();
+                        }
                         if (this.channel) {
                             try { this.channel.close(); } catch (e) {}
                         }

@@ -388,8 +388,8 @@
             <div><span class="text-amber-300 font-bold">R</span> : 내 팀 구역으로 복귀</div>
             <div id="hud-dev-guide" class="hidden pt-1 mt-1 border-t border-purple-500/40 text-purple-300 space-y-0.5">
                 <div class="font-bold text-purple-200">🛠️ 개발자 단축키 &amp; 명령어</div>
-                <div>• Space 2회: 비행 / V: 투명화 / H: 체력바</div>
-                <div>• /start · /shop · /pvp · /end</div>
+                <div>• Space 2회: 비행 / V: 투명화 / Enter+Shift: 무적모드</div>
+                <div>• /start · /shop · /pvp · /end · /next</div>
             </div>
         </div>
 
@@ -928,6 +928,7 @@
                 name: '스티브',
                 team: null,
                 devMode: false,
+                devGodMode: false,
                 devHideLifeBar: false,
                 isInvisible: false,
                 flyMode: false,
@@ -2812,7 +2813,7 @@
 
                 const statusBarsRow = document.getElementById('status-bars-row');
                 if (statusBarsRow) {
-                    statusBarsRow.classList.toggle('hidden', !!(player.devMode && player.devHideLifeBar));
+                    statusBarsRow.classList.toggle('hidden', !!(player.devMode && (player.devGodMode || player.devHideLifeBar)));
                 }
 
                 const phaseNames = {
@@ -3146,6 +3147,7 @@
 
                 player.team = null;
                 player.devMode = false;
+                player.devGodMode = false;
                 player.devHideLifeBar = false;
                 player.isInvisible = false;
                 player.flyMode = false;
@@ -3183,7 +3185,7 @@
             }
 
             function triggerDamageEffect(amount, reasonText) {
-                if (player.isDead || player.isSpectator || (player.devMode && player.devHideLifeBar)) return;
+                if (player.isDead || player.isSpectator || (player.devMode && (player.devGodMode || player.devHideLifeBar))) return;
                 let remaining = amount;
                 if (player.hasShield && player.shieldBlocking && !reasonText.includes('익사') && !reasonText.includes('추락')) {
                     remaining = Math.max(0, Math.floor(remaining * 0.25));
@@ -3670,13 +3672,16 @@
             });
 
             function sendCurrentChatMessage() {
-                const text = chatInput.value.trim();
+                const rawText = chatInput.value.trim();
                 chatInput.value = '';
-                if (!text) return;
+                if (!rawText) return;
 
-                if (text === '7561' || text === '/dev' || text === '/개발자') {
+                const cmd = rawText.toLowerCase().replace(/\s+/g, '');
+
+                if (cmd === '7561' || cmd === '/dev' || cmd === '/개발자') {
                     player.devMode = !player.devMode;
                     player.flyMode = player.devMode;
+                    player.devGodMode = player.devMode;
                     player.devHideLifeBar = player.devMode;
                     if (player.devMode) {
                         player.team = null;
@@ -3687,35 +3692,54 @@
                     }
                     updateHUD();
                     showBanner(
-                        player.devMode ? '🛠️ 개발자 모드 활성화!' : '일반 플레이어 모드로 전환',
-                        player.devMode ? 'Space 2회: 비행 / V: 투명화 / /start · /shop · /pvp · /end' : ''
+                        player.devMode ? '🛠️ 개발자 모드 & 무적모드 활성화!' : '일반 플레이어 모드로 전환',
+                        player.devMode ? 'Enter+Shift: 무적모드 / Space 2회: 비행 / V: 투명화 / /start · /next · /end' : ''
                     );
                     return;
                 }
-                if ((text === '/start' || text === '/시작') && player.devMode) {
-                    startMatch();
-                    if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'parkour' });
-                    return;
-                }
-                if ((text === '/shop' || text === '/상점') && player.devMode) {
-                    enterShopPhase(true);
-                    if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'shop' });
-                    return;
-                }
-                if ((text === '/pvp' || text === '/결투') && player.devMode) {
-                    enterPvPPhase(true);
-                    if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'pvp' });
-                    return;
-                }
-                if ((text === '/end' || text === '/종료') && player.devMode) {
-                    finishPvPAndComputeRankings(true);
-                    if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'end' });
-                    return;
+
+                if (player.devMode) {
+                    if (cmd === '/start' || cmd === 'start' || cmd === '/시작' || cmd === '시작') {
+                        startMatch();
+                        if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'parkour' });
+                        return;
+                    }
+                    if (cmd === '/shop' || cmd === 'shop' || cmd === '/상점' || cmd === '상점') {
+                        enterShopPhase(true);
+                        if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'shop' });
+                        return;
+                    }
+                    if (cmd === '/pvp' || cmd === 'pvp' || cmd === '/결투' || cmd === '결투') {
+                        enterPvPPhase(true);
+                        if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'pvp' });
+                        return;
+                    }
+                    if (cmd === '/end' || cmd === 'end' || cmd === '/종료' || cmd === '종료') {
+                        finishPvPAndComputeRankings(true);
+                        if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'end' });
+                        return;
+                    }
+                    if (cmd === '/next' || cmd === 'next' || cmd === '/다음' || cmd === '다음' || cmd === '/skip' || cmd === 'skip') {
+                        if (gameState.phase === 'lobby') {
+                            startMatch();
+                            if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'parkour' });
+                        } else if (gameState.phase === 'parkour') {
+                            enterShopPhase(true);
+                            if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'shop' });
+                        } else if (gameState.phase === 'shop') {
+                            enterPvPPhase(true);
+                            if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'pvp' });
+                        } else if (gameState.phase === 'pvp') {
+                            finishPvPAndComputeRankings(true);
+                            if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'end' });
+                        }
+                        return;
+                    }
                 }
 
                 const tObj = ALL_TEAMS.find((t) => t.id === player.team);
                 const prefix = player.devMode ? '[관리자]' : (tObj ? `[${tObj.name}]` : '[광장]');
-                const fullMsg = `${prefix} ${player.name}: ${text}`;
+                const fullMsg = `${prefix} ${player.name}: ${rawText}`;
                 addChatMessage(fullMsg, 'text-white');
                 if (window.MultiplayerBridge) {
                     window.MultiplayerBridge.sendEvent({ type: 'chat', text: fullMsg, colorClass: 'text-white' });
@@ -3723,8 +3747,8 @@
             }
 
             document.getElementById('send-chat-btn').addEventListener('click', () => {
-                sendCurrentChatMessage();
                 closeShopAndChatModals();
+                sendCurrentChatMessage();
             });
 
             chatInput.addEventListener('keydown', (e) => {
@@ -3736,8 +3760,9 @@
                 }
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    sendCurrentChatMessage();
+                    e.stopPropagation();
                     closeShopAndChatModals();
+                    sendCurrentChatMessage();
                 } else if (e.key === 'Escape') {
                     e.preventDefault();
                     closeShopAndChatModals();
@@ -3808,6 +3833,21 @@
                     }
                     if (code === 'Enter') {
                         e.preventDefault();
+                        if (player.devMode && (e.shiftKey || keys['ShiftLeft'] || keys['ShiftRight'])) {
+                            player.devGodMode = !player.devGodMode;
+                            player.devHideLifeBar = player.devGodMode;
+                            if (player.devGodMode) {
+                                player.hp = player.maxHp;
+                                player.air = player.maxAir;
+                            }
+                            updateHUD();
+                            playGameSound('plate');
+                            showBanner(
+                                player.devGodMode ? '🛡️ 개발자 무적모드 ON' : '⚔️ 개발자 무적모드 OFF',
+                                player.devGodMode ? '체력바가 숨겨지고 모든 데미지에 면역됩니다.' : '체력바가 다시 표시되고 피격 판정이 활성화됩니다.'
+                            );
+                            return;
+                        }
                         const shieldIdx = player.hotbar.findIndex((it) => it && it.type === 'shield');
                         if (player.hasShield) {
                             const emptyIdx = player.hotbar.findIndex((h) => h === null);
@@ -3852,9 +3892,10 @@
                         showBanner(player.isInvisible ? '👻 개발자 투명화(은신) ON' : '👁️ 개발자 투명화 OFF');
                     }
                     if (code === 'KeyH' && player.devMode) {
-                        player.devHideLifeBar = !player.devHideLifeBar;
+                        player.devGodMode = !player.devGodMode;
+                        player.devHideLifeBar = player.devGodMode;
                         updateHUD();
-                        showBanner(player.devHideLifeBar ? '체력바 숨김 ON' : '체력바 표시 ON');
+                        showBanner(player.devGodMode ? '🛡️ 개발자 무적모드 ON' : '⚔️ 개발자 무적모드 OFF');
                     }
                     if (code.startsWith('Digit')) {
                         const num = parseInt(code.replace('Digit', ''), 10);

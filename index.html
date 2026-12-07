@@ -386,6 +386,11 @@
             <div><span class="text-amber-300 font-bold">Enter</span> : 방패 착용·해제 (<span class="text-amber-300 font-bold">Shift</span> 방어)</div>
             <div><span class="text-amber-300 font-bold">F4</span> : 1·2·3인칭 시점 전환</div>
             <div><span class="text-amber-300 font-bold">R</span> : 내 팀 구역으로 복귀</div>
+            <div id="hud-dev-guide" class="hidden pt-1 mt-1 border-t border-purple-500/40 text-purple-300 space-y-0.5">
+                <div class="font-bold text-purple-200">🛠️ 개발자 단축키 &amp; 명령어</div>
+                <div>• Space 2회: 비행 / V: 투명화 / H: 체력바</div>
+                <div>• /start · /shop · /pvp · /end</div>
+            </div>
         </div>
 
         <!-- 상단 안내 배너 -->
@@ -2148,6 +2153,7 @@
                     if (ev.phase === 'parkour') startMatch();
                     else if (ev.phase === 'shop') enterShopPhase();
                     else if (ev.phase === 'pvp') enterPvPPhase();
+                    else if (ev.phase === 'end') finishPvPAndComputeRankings();
                 }
             };
 
@@ -2799,6 +2805,10 @@
                 }
 
                 document.getElementById('hud-fly-status').classList.toggle('hidden', !player.flyMode);
+                const devGuideEl = document.getElementById('hud-dev-guide');
+                if (devGuideEl) {
+                    devGuideEl.classList.toggle('hidden', !player.devMode);
+                }
 
                 const statusBarsRow = document.getElementById('status-bars-row');
                 if (statusBarsRow) {
@@ -3664,7 +3674,7 @@
                 chatInput.value = '';
                 if (!text) return;
 
-                if (text === '/dev' || text === '/개발자') {
+                if (text === '7561' || text === '/dev' || text === '/개발자') {
                     player.devMode = !player.devMode;
                     player.flyMode = player.devMode;
                     player.devHideLifeBar = player.devMode;
@@ -3672,24 +3682,34 @@
                         player.team = null;
                         player.normalBottles = Math.max(player.normalBottles, 99);
                         player.goldenBottles = Math.max(player.goldenBottles, 99);
+                    } else {
+                        player.isInvisible = false;
                     }
                     updateHUD();
-                    showBanner(player.devMode ? '🛠️ 관리자 모드 활성화' : '일반 플레이어 모드로 전환');
+                    showBanner(
+                        player.devMode ? '🛠️ 개발자 모드 활성화!' : '일반 플레이어 모드로 전환',
+                        player.devMode ? 'Space 2회: 비행 / V: 투명화 / /start · /shop · /pvp · /end' : ''
+                    );
                     return;
                 }
-                if (text === '/start' && player.devMode) {
+                if ((text === '/start' || text === '/시작') && player.devMode) {
                     startMatch();
                     if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'parkour' });
                     return;
                 }
-                if (text === '/shop' && player.devMode) {
+                if ((text === '/shop' || text === '/상점') && player.devMode) {
                     enterShopPhase(true);
                     if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'shop' });
                     return;
                 }
-                if (text === '/pvp' && player.devMode) {
+                if ((text === '/pvp' || text === '/결투') && player.devMode) {
                     enterPvPPhase(true);
                     if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'pvp' });
+                    return;
+                }
+                if ((text === '/end' || text === '/종료') && player.devMode) {
+                    finishPvPAndComputeRankings(true);
+                    if (window.MultiplayerBridge) window.MultiplayerBridge.sendEvent({ type: 'phase', phase: 'end' });
                     return;
                 }
 
@@ -3825,6 +3845,16 @@
                     }
                     if (code === 'KeyU') {
                         resetWholeGame();
+                    }
+                    if (code === 'KeyV' && player.devMode) {
+                        player.isInvisible = !player.isInvisible;
+                        updateHUD();
+                        showBanner(player.isInvisible ? '👻 개발자 투명화(은신) ON' : '👁️ 개발자 투명화 OFF');
+                    }
+                    if (code === 'KeyH' && player.devMode) {
+                        player.devHideLifeBar = !player.devHideLifeBar;
+                        updateHUD();
+                        showBanner(player.devHideLifeBar ? '체력바 숨김 ON' : '체력바 표시 ON');
                     }
                     if (code.startsWith('Digit')) {
                         const num = parseInt(code.replace('Digit', ''), 10);

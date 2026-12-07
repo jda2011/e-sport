@@ -3528,10 +3528,11 @@
                 const nick = document.getElementById('nickname-input').value.trim();
                 const roomVal = (roomCodeInput.value.trim() || 'room-1').replace(/[^a-zA-Z0-9_-]/g, '') || 'room-1';
                 player.name = nick || '스티브';
-                // 여러 명이 동시에 접속해도 정확히 같은 좌표에 겹쳐 보이지 않도록 반경 1.8m 원형 분산 스폰
+                // 중앙 금블록(r <= 2.4m) 안쪽에 스폰하여 발사기(0,0)나 외곽 투명벽(r >= 3.6m)에 절대 끼지 않도록 안전 배치
                 const spawnAngle = Math.random() * Math.PI * 2;
-                const spawnX = Number((Math.cos(spawnAngle) * 1.8).toFixed(2));
-                const spawnZ = Number((3.6 + Math.sin(spawnAngle) * 1.2).toFixed(2));
+                const spawnRadius = 1.6 + Math.random() * 0.6;
+                const spawnX = Number((Math.cos(spawnAngle) * spawnRadius).toFixed(2));
+                const spawnZ = Number((Math.sin(spawnAngle) * spawnRadius).toFixed(2));
                 teleportPlayer(spawnX, 1.65, spawnZ, Math.atan2(spawnX, spawnZ));
                 canvas.focus();
 
@@ -4323,6 +4324,70 @@
                 }
 
                 checkPressurePlates();
+            }
+
+            function updateArrows(dt) {
+                for (let i = activeArrows.length - 1; i >= 0; i--) {
+                    const ar = activeArrows[i];
+                    ar.flightTime += dt;
+                    if (ar.flightTime > 8.0) {
+                        scene.remove(ar.mesh);
+                        activeArrows.splice(i, 1);
+                        continue;
+                    }
+                    if (ar.stuck) continue;
+
+                    ar.vel.y -= 18.0 * dt;
+                    const step = ar.vel.clone().multiplyScalar(dt);
+                    ar.mesh.position.add(step);
+                    if (ar.vel.lengthSq() > 0.01) {
+                        ar.mesh.lookAt(ar.mesh.position.clone().add(ar.vel));
+                    }
+
+                    // 바닥 및 블록 충돌 체크
+                    const px = ar.mesh.position.x;
+                    const py = ar.mesh.position.y;
+                    const pz = ar.mesh.position.z;
+                    if (py <= 0.55) {
+                        ar.stuck = true;
+                        if (ar.trailGlow) ar.trailGlow.visible = false;
+                        continue;
+                    }
+                    for (let j = 0; j < solidBlocks.length; j++) {
+                        const sb = solidBlocks[j];
+                        if (sb.teamBarrier || sb.outerBarrier) continue;
+                        if (Math.abs(sb.x - px) > 2 || Math.abs(sb.z - pz) > 2 || Math.abs(sb.y - py) > 2) continue;
+                        const b = sb.box;
+                        if (px >= b.minX && px <= b.maxX && py >= b.minY && py <= b.maxY && pz >= b.minZ && pz <= b.maxZ) {
+                            ar.stuck = true;
+                            if (ar.trailGlow) ar.trailGlow.visible = false;
+                            break;
+                        }
+                    }
+
+                    // 상대 플레이어 피격 판정
+                    if (!ar.stuck && ar.trailGlow) {
+                        remoteAvatarMeshes.forEach((entry, uid) => {
+                            if (ar.stuck || !entry.group.visible) return;
+                            const distXZ = Math.hypot(px - entry.group.position.x, pz - entry.group.position.z);
+                            if (distXZ <= 0.55 && py >= entry.group.position.y && py <= entry.group.position.y + 1.85) {
+                                ar.stuck = true;
+                                ar.trailGlow.visible = false;
+                                if (window.MultiplayerBridge) {
+                                    const kbDir = new THREE.Vector3(ar.vel.x, 0, ar.vel.z).normalize();
+                                    window.MultiplayerBridge.sendEvent({
+                                        type: 'attack',
+                                        targetUid: uid,
+                                        attackerName: player.name,
+                                        damage: 7,
+                                        kbX: kbDir.x * 5.0,
+                                        kbZ: kbDir.z * 5.0
+                                    });
+                                }
+                            }
+                        });
+                    }
+                }
             }
 
             function animate(now) {

@@ -2318,12 +2318,24 @@
 
                         try {
                             const hostPeerId = 'mc-water-pvp-host-' + this.roomId;
-                            const hostPeer = new Peer(hostPeerId);
+                            const peerConfig = {
+                                debug: 0,
+                                config: {
+                                    iceServers: [
+                                        { urls: 'stun:stun.l.google.com:19302' },
+                                        { urls: 'stun:stun1.l.google.com:19302' },
+                                        { urls: 'stun:stun2.l.google.com:19302' },
+                                        { urls: 'stun:global.stun.twilio.com:3478' }
+                                    ]
+                                }
+                            };
+                            const hostPeer = new Peer(hostPeerId, peerConfig);
 
                             hostPeer.on('open', () => {
                                 this.peer = hostPeer;
                                 this.isHost = true;
                                 if (badge) badge.textContent = `● 방장 호스트 연결됨 (방: ${this.roomId})`;
+                                this.syncOnlineHud();
                             });
 
                             hostPeer.on('connection', (conn) => {
@@ -2333,28 +2345,50 @@
                             hostPeer.on('error', (err) => {
                                 if (err && err.type === 'unavailable-id') {
                                     try { hostPeer.destroy(); } catch (e) {}
-                                    try {
-                                        const clientPeer = new Peer();
-                                        clientPeer.on('open', () => {
-                                            this.peer = clientPeer;
-                                            this.isHost = false;
-                                            const conn = clientPeer.connect(hostPeerId, { reliable: false });
-                                            this.registerPeerConn(conn);
-                                            if (badge) badge.textContent = `● 멀티 서버 접속됨 (방: ${this.roomId})`;
-                                        });
-                                        clientPeer.on('error', () => {
-                                            if (badge) badge.textContent = `● 로컬 멀티 모드 (방: ${this.roomId})`;
-                                        });
-                                    } catch (e2) {
-                                        if (badge) badge.textContent = `● 로컬 멀티 모드 (방: ${this.roomId})`;
-                                    }
+                                    this.connectAsClient(hostPeerId, peerConfig, badge);
                                 } else if (badge) {
-                                    badge.textContent = `● 로컬 멀티 모드 (방: ${this.roomId})`;
+                                    badge.textContent = `● 재연결 시도 중 (방: ${this.roomId})`;
                                 }
                             });
                         } catch (peerInitErr) {
                             if (badge) badge.textContent = `● 로컬 멀티 모드 (방: ${this.roomId})`;
                         }
+                    },
+
+                    connectAsClient(hostPeerId, peerConfig, badge) {
+                        try {
+                            const clientPeer = new Peer(peerConfig);
+                            clientPeer.on('open', () => {
+                                this.peer = clientPeer;
+                                this.isHost = false;
+                                if (badge) badge.textContent = `● 방장 탐색 중... (방: ${this.roomId})`;
+
+                                const tryDialHost = () => {
+                                    if (!this.peer || this.peer.destroyed || this.isHost) return;
+                                    const hasOpenConn = Array.from(this.conns.values()).some((c) => c && c.open);
+                                    if (hasOpenConn) return;
+                                    const conn = clientPeer.connect(hostPeerId, { reliable: true });
+                                    this.registerPeerConn(conn);
+                                };
+
+                                tryDialHost();
+                                if (this._dialTimer) clearInterval(this._dialTimer);
+                                this._dialTimer = setInterval(tryDialHost, 2500);
+                            });
+                            clientPeer.on('error', () => {
+                                if (badge) badge.textContent = `● 서버 재접속 중 (방: ${this.roomId})`;
+                            });
+                        } catch (e2) {
+                            if (badge) badge.textContent = `● 로컬 멀티 모드 (방: ${this.roomId})`;
+                        }
+                    },
+
+                    syncOnlineHud() {
+                        const onlineBadge = document.getElementById('hud-online-count');
+                        if (!onlineBadge) return;
+                        const total = 1 + Object.keys(this.remotePlayers).length;
+                        const roleTag = this.isHost ? '방장' : (this.conns.size > 0 ? '연결됨' : '대기');
+                        onlineBadge.textContent = `접속 ${total}명 (${roleTag})`;
                     },
 
                     registerPeerConn(conn) {
@@ -2369,7 +2403,14 @@
                                     ? `● 방장 호스트 연결됨 (방: ${this.roomId})`
                                     : `● 멀티 서버 연결 완료 (방: ${this.roomId})`;
                             }
-                            // 방장이면 기존 접속자 상태를 새 접속자에게 즉시 전달
+                            this.syncOnlineHud();
+                            // 연결 성립 즉시 내 최신 위치와 상태를 상대방에게 즉시 발송
+                            if (this.lastLocalState) {
+                                try {
+                                    conn.send({ kind: 'state', senderId: this.uid, payload: this.lastLocalState });
+                                } catch (e) {}
+                            }
+                            // 방장이면 기존 접속자 상태도 새 접속자에게 즉시 전달
                             if (this.isHost) {
                                 Object.entries(this.remotePlayers).forEach(([rid, rdata]) => {
                                     try {
@@ -2389,6 +2430,7 @@
                                 delete this.remotePlayers[conn.metadata.senderUid];
                                 this.pruneAndRender();
                             }
+                            this.syncOnlineHud();
                         };
                         conn.on('close', cleanup);
                         conn.on('error', cleanup);
@@ -2453,9 +2495,11 @@
                         if (typeof window.syncRemoteAvatars === 'function') {
                             window.syncRemoteAvatars(this.remotePlayers);
                         }
+                        this.syncOnlineHud();
                     },
 
                     pushState(stateObj) {
+                        this.lastLocalState = stateObj;
                         this.broadcastPacket({
                             kind: 'state',
                             senderId: this.uid,
@@ -2690,15 +2734,15 @@
                         </button>
                     `;
                     const buyBtn = card.querySelector('button');
-                    let handled = false;
+                    let lastBuyTime = 0;
                     const triggerBuy = (ev) => {
                         ev.preventDefault();
                         ev.stopPropagation();
-                        if (handled) return;
-                        handled = true;
+                        const now = performance.now();
+                        if (now - lastBuyTime < 180) return;
+                        lastBuyTime = now;
                         buyShopItem(it);
                     };
-                    buyBtn.addEventListener('pointerdown', triggerBuy);
                     buyBtn.addEventListener('click', triggerBuy);
                     grid.appendChild(card);
                 });
@@ -3524,6 +3568,10 @@
                     lockPointerSafe();
                 }
 
+                if ((e.ctrlKey || e.metaKey) && (code === 'KeyW' || code === 'KeyD' || code === 'KeyS' || code === 'KeyA' || code === 'KeyR')) {
+                    e.preventDefault();
+                }
+
                 if (code === 'Enter') {
                     e.preventDefault();
                     if (e.shiftKey) {
@@ -3747,83 +3795,96 @@
             });
 
             // =========================================================================
-            // 5. 장소별 실시간 행동 가이드 · 물리 업데이트 · 60fps 렌더 루프
+            // 5. 장소별 실시간 행동 가이드 & 물리/타이머/60fps 렌더 루프
             // =========================================================================
-            let lastGuideText = '';
+            let lastFrameTime = performance.now();
+            let netSyncAccum = 0;
+            let hudSyncAccum = 0;
+
             function updateLocationGuide() {
                 const guideEl = document.getElementById('location-guide-bar');
                 if (!guideEl) return;
 
-                let msg = '';
-                const distFromCenter = Math.hypot(player.x, player.z);
-                const nearVillager = shopVillagers.some((v) => Math.hypot(player.x - v.group.position.x, player.z - v.group.position.z) <= 4.5);
-                const nearPad = parkourTeleporters.find((tp) => Math.hypot(player.x - tp.x, player.z - tp.z) <= 2.4);
-
+                if (player.isDead) {
+                    guideEl.textContent = '💀 사망 상태 — 화면의 버튼을 눌러 부활하거나 관전하세요.';
+                    return;
+                }
                 if (player.isSpectator) {
-                    msg = '👻 관전 모드 — 자유 비행(WASD + Space/Shift)으로 결투장 상황을 지켜볼 수 있습니다.';
-                } else if (gameState.phase === 'pvp' || Math.abs(player.z - PVP_CENTER_Z) <= PVP_HALF_SIZE + 5) {
-                    if (isInWater()) {
-                        msg = '🌊 정글 강물 — Shift + 시선 방향으로 빠르게 잠수·헤엄칠 수 있습니다. 공기 방울에 주의하세요!';
-                    } else {
-                        msg = '⚔️ 122×122 정글 결투장 — 좌클릭으로 공격, 우클릭으로 활/물약 사용, R키로 팀 진영 복귀!';
-                    }
-                } else if (player.activeCourse || (player.z <= PARKOUR_START_Z + 10 && player.z >= PARKOUR_START_Z - 90)) {
-                    const courseLabel = player.activeCourse === 'easy' ? '쉬움 코스 (일반 물병 2개)' :
-                                        player.activeCourse === 'hard' ? '어려움 코스 (황금 물병 3개)' : '보통 코스 (일반 3 + 황금 1)';
-                    msg = `🏃 점프맵 [${courseLabel}] — 끝의 황금 발판을 밟아 물병을 획득하세요! (R키: 팀 복귀)`;
-                } else if (nearVillager) {
-                    msg = '🛒 팀 상점 주민 앞 — 주민을 우클릭해 모은 물병으로 무기·갑옷·방패·활을 교환하세요!';
-                } else if (nearPad) {
-                    msg = `🚀 [${nearPad.label}] 발판 앞 — 발판 위로 걸어가면 전용 점프맵 코스로 즉시 이동합니다!`;
-                } else if (!player.team && distFromCenter <= 4.5) {
-                    msg = '📍 중앙 배정 구역 — 발사기의 노란 버튼을 우클릭하여 5개 팀 중 한 곳에 배정받으세요!';
-                } else if (player.team) {
-                    const tObj = ALL_TEAMS.find((t) => t.id === player.team);
-                    const tName = tObj ? tObj.name : '내 팀';
-                    if (gameState.phase === 'lobby') {
-                        msg = `🚩 [${tName} 구역] — 앞쪽 점프맵 발판 3종과 상점 위치를 미리 둘러보며 라운드 시작을 기다리세요!`;
-                    } else if (gameState.phase === 'parkour') {
-                        msg = `🏃 [${tName} 구역] — 초록(쉬움)·노랑(보통)·빨강(어려움) 점프맵 발판을 밟아 물병을 모으세요!`;
-                    } else {
-                        msg = `🛒 [${tName} 구역] — 상점 주민을 우클릭해 장비를 정비하고 결투를 준비하세요!`;
-                    }
-                } else {
-                    msg = '📍 중앙 광장 — 중앙 발사기의 노란 버튼을 우클릭해 팀을 배정받으세요!';
+                    guideEl.textContent = '👻 관전 모드 — 자유롭게 이동하며 다른 팀의 결투를 관전하세요.';
+                    return;
                 }
 
-                if (msg !== lastGuideText) {
-                    lastGuideText = msg;
-                    guideEl.textContent = msg;
+                if (player.z < PARKOUR_START_Z + 20) {
+                    const cLabel = player.activeCourse === 'easy' ? '쉬움' :
+                                   player.activeCourse === 'medium' ? '보통' :
+                                   player.activeCourse === 'hard' ? '어려움' : '점프맵';
+                    guideEl.textContent = `🏃 [${cLabel} 점프맵] 끝의 황금 발판을 밟으면 물병을 얻고 복귀합니다! (R키: 즉시 복귀)`;
+                    return;
+                }
+
+                if (Math.abs(player.z - PVP_CENTER_Z) <= PVP_HALF_SIZE + 8) {
+                    if (isHeadUnderwater()) {
+                        guideEl.textContent = '🫧 물속입니다! 공기 방울이 다 떨어지기 전에 수면 위로 헤엄쳐 올라오세요!';
+                    } else if (isInWater()) {
+                        guideEl.textContent = '🌊 강물 위입니다 — Space를 눌러 수면 위를 헤엄치거나 나무 다리를 건너세요!';
+                    } else {
+                        guideEl.textContent = '⚔️ [122×122 정글 결투장] 최후의 승자가 될 때까지 상대를 처치하세요! (Shift+Z: 채팅)';
+                    }
+                    return;
+                }
+
+                const distCenter = Math.hypot(player.x, player.z);
+                if (!player.team && !player.devMode) {
+                    if (distCenter <= 5.5) {
+                        guideEl.textContent = '📍 중앙 발사기 앞 — 노란 버튼을 클릭/우클릭하여 5개 팀 중 한 곳에 배정받으세요!';
+                    } else {
+                        guideEl.textContent = '📍 중앙 광장 — 한가운데 금블록 발사기로 다가가 팀을 배정받으세요!';
+                    }
+                    return;
+                }
+
+                let nearVillager = false;
+                for (const v of shopVillagers) {
+                    if (Math.hypot(player.x - v.group.position.x, player.z - v.group.position.z) <= 4.2) {
+                        nearVillager = true;
+                        break;
+                    }
+                }
+                if (nearVillager) {
+                    guideEl.textContent = '🛒 상점 주민 앞 — 주민을 우클릭하면 물병을 무기·갑옷·물약으로 교환할 수 있습니다!';
+                    return;
+                }
+
+                let nearPadLabel = null;
+                for (const tp of parkourTeleporters) {
+                    if (Math.hypot(player.x - tp.x, player.z - tp.z) <= 2.4) {
+                        nearPadLabel = tp.label;
+                        break;
+                    }
+                }
+                if (nearPadLabel) {
+                    guideEl.textContent = `🚀 [${nearPadLabel}] 발판 앞 — 발판 위로 걸어가면 점프맵 코스로 즉시 이동합니다!`;
+                    return;
+                }
+
+                if (gameState.phase === 'lobby') {
+                    guideEl.textContent = '⏳ 팀 배정 완료! 모든 팀원이 모이면 1단계 점프맵 라운드가 시작됩니다.';
+                } else if (gameState.phase === 'parkour') {
+                    guideEl.textContent = '🏃 [1단계: 점프맵 시간] 팀 구역의 초록·노랑·빨강 발판을 밟아 물병을 수집하세요!';
+                } else if (gameState.phase === 'shop') {
+                    guideEl.textContent = '🛒 [2단계: 상점 준비 시간] 팀 상점 주민을 우클릭해 무기와 갑옷을 갖추세요!';
+                } else {
+                    guideEl.textContent = '⚔️ [3단계: PvP 결전 진행 중] 정글 결투장에서 생존하세요!';
                 }
             }
 
-            let lastFrameTime = performance.now();
-            let hudSyncAccum = 0;
-            let netSyncAccum = 0;
-
             function updatePhysics(dt) {
-                // 방향키(← ↑ ↓ →) 시점 회전
-                const arrowRotSpeed = 2.8 * dt;
-                let keyRotX = 0;
-                let keyRotY = 0;
-                if (keys['ArrowLeft']) keyRotX += arrowRotSpeed;
-                if (keys['ArrowRight']) keyRotX -= arrowRotSpeed;
-                if (keys['ArrowUp']) keyRotY += arrowRotSpeed * 0.8;
-                if (keys['ArrowDown']) keyRotY -= arrowRotSpeed * 0.8;
-                if (keyRotX !== 0 || keyRotY !== 0) {
-                    player.yaw += keyRotX;
-                    player.pitch = Math.max(-Math.PI / 2 + 0.02, Math.min(Math.PI / 2 - 0.02, player.pitch + keyRotY));
-                    player.targetYaw = player.yaw;
-                    player.targetPitch = player.pitch;
-                }
-
-                if (player.attackCooldown > 0) {
-                    player.attackCooldown = Math.max(0, player.attackCooldown - dt);
-                }
+                if (player.attackCooldown > 0) player.attackCooldown = Math.max(0, player.attackCooldown - dt);
 
                 if (gameState.phase !== 'lobby' && gameState.timeLeft > 0) {
                     gameState.timeLeft -= dt;
                     if (gameState.timeLeft <= 0) {
+                        gameState.timeLeft = 0;
                         if (gameState.phase === 'parkour') enterShopPhase();
                         else if (gameState.phase === 'shop') enterPvPPhase();
                         else if (gameState.phase === 'pvp') finishPvPAndComputeRankings();
@@ -3832,9 +3893,9 @@
 
                 if (player.isDead) return;
 
-                if (player.hp < player.maxHp && !player.isSpectator) {
+                if (player.hp < player.maxHp && !isHeadUnderwater() && player.voidDamageTimer === 0) {
                     player.regenTimer += dt;
-                    if (player.regenTimer >= 5.0) {
+                    if (player.regenTimer >= 4.0) {
                         player.regenTimer = 0;
                         player.hp = Math.min(player.maxHp, player.hp + 1);
                         updateHUD();
@@ -3843,168 +3904,172 @@
                     player.regenTimer = 0;
                 }
 
-                if (isHeadUnderwater() && !player.flyMode && !player.isSpectator) {
-                    if (player.air > 0) {
-                        player.airDrainTimer += dt;
-                        if (player.airDrainTimer >= 1.1) {
-                            player.airDrainTimer = 0;
-                            player.air = Math.max(0, player.air - 1);
-                            updateHUD();
-                        }
+                if (!isTypingOrModalOpen()) {
+                    const turnSpeed = 2.45;
+                    if (keys['ArrowLeft']) player.yaw += turnSpeed * dt;
+                    if (keys['ArrowRight']) player.yaw -= turnSpeed * dt;
+                    if (keys['ArrowUp']) player.pitch = Math.min(Math.PI / 2 - 0.02, player.pitch + turnSpeed * 0.85 * dt);
+                    if (keys['ArrowDown']) player.pitch = Math.max(-Math.PI / 2 + 0.02, player.pitch - turnSpeed * 0.85 * dt);
+                }
+
+                let moveForward = 0;
+                let moveStrafe = 0;
+                if (!isTypingOrModalOpen()) {
+                    if (keys['KeyW']) moveForward += 1;
+                    if (keys['KeyS']) moveForward -= 1;
+                    if (keys['KeyA']) moveStrafe -= 1;
+                    if (keys['KeyD']) moveStrafe += 1;
+                }
+
+                const inputLen = Math.hypot(moveForward, moveStrafe);
+                if (inputLen > 0) {
+                    moveForward /= inputLen;
+                    moveStrafe /= inputLen;
+                }
+
+                const isSneaking = (keys['ShiftLeft'] || keys['ShiftRight']) && !player.flyMode;
+                let baseSpeed = isSneaking ? 2.4 : (player.isSprinting && moveForward > 0 ? 7.4 : 4.8);
+                if (player.flyMode) baseSpeed = player.isSprinting ? 14.0 : 9.0;
+
+                const forwardX = -Math.sin(player.yaw);
+                const forwardZ = -Math.cos(player.yaw);
+                const rightX = Math.cos(player.yaw);
+                const rightZ = -Math.sin(player.yaw);
+
+                const targetVx = (forwardX * moveForward + rightX * moveStrafe) * baseSpeed;
+                const targetVz = (forwardZ * moveForward + rightZ * moveStrafe) * baseSpeed;
+
+                const groundBelow = checkAABBCollision(player.x, player.y - 0.08, player.z);
+                const onIce = groundBelow && groundBelow.matKey === 'ice';
+                const accel = player.flyMode ? 18.0 : (onIce ? 3.2 : (player.onGround ? 24.0 : 10.0));
+                const blend = Math.min(1, accel * dt);
+
+                player.vx += (targetVx - player.vx) * blend;
+                player.vz += (targetVz - player.vz) * blend;
+
+                const inWaterNow = isInWater();
+                const climbingNow = isClimbingLadder();
+
+                if (player.flyMode) {
+                    let flyVy = 0;
+                    if (!isTypingOrModalOpen()) {
+                        if (keys['Space']) flyVy += baseSpeed * 0.85;
+                        if (keys['ShiftLeft'] || keys['ShiftRight']) flyVy -= baseSpeed * 0.85;
+                    }
+                    player.vy += (flyVy - player.vy) * Math.min(1, 16 * dt);
+                } else if (climbingNow) {
+                    const climbVy = (!isTypingOrModalOpen() && (keys['Space'] || keys['KeyW'])) ? 4.2 :
+                                    (!isTypingOrModalOpen() && (keys['ShiftLeft'] || keys['ShiftRight'])) ? -3.5 : 0;
+                    player.vy = climbVy;
+                    player.fallStartY = player.y;
+                } else if (inWaterNow) {
+                    player.vx *= 0.88;
+                    player.vz *= 0.88;
+                    if (!isTypingOrModalOpen() && keys['Space']) {
+                        player.vy = Math.min(4.2, player.vy + 18.0 * dt);
+                    } else if (!isTypingOrModalOpen() && (keys['ShiftLeft'] || keys['ShiftRight'])) {
+                        player.vy = Math.max(-3.8, player.vy - 14.0 * dt);
                     } else {
-                        player.drownDamageTimer += dt;
-                        if (player.drownDamageTimer >= 1.0) {
-                            player.drownDamageTimer = 0;
-                            triggerDamageEffect(2, '물속에서 산소가 부족해 익사했습니다!');
+                        player.vy = Math.max(-2.2, player.vy - 6.5 * dt);
+                    }
+                    player.fallStartY = player.y;
+                } else {
+                    player.vy -= 24.0 * dt;
+                    if (player.vy < -32.0) player.vy = -32.0;
+                }
+
+                if (isHeadUnderwater() && !player.flyMode && !player.isSpectator) {
+                    player.airDrainTimer += dt;
+                    if (player.airDrainTimer >= 1.35) {
+                        player.airDrainTimer = 0;
+                        if (player.air > 0) {
+                            player.air--;
+                            updateHUD();
+                        } else {
+                            player.drownDamageTimer += 1.35;
+                            triggerDamageEffect(2, '물속에서 숨이 막혀 익사했습니다!');
                             if (player.isDead) return;
                         }
                     }
                 } else {
+                    player.airDrainTimer = 0;
+                    player.drownDamageTimer = 0;
                     if (player.air < player.maxAir) {
                         player.air = player.maxAir;
                         updateHUD();
                     }
-                    player.airDrainTimer = 0;
-                    player.drownDamageTimer = 0;
                 }
 
-                const groundBlock = checkAABBCollision(player.x, player.y - 0.16, player.z);
+                if (player.coyoteTimer > 0) player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+                if (player.jumpBufferTimer > 0) player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+
+                const prevY = player.y;
+                const stepX = player.vx * dt;
+                if (!checkAABBCollision(player.x + stepX, player.y, player.z)) {
+                    player.x += stepX;
+                } else {
+                    player.vx = 0;
+                }
+
+                const stepZ = player.vz * dt;
+                if (!checkAABBCollision(player.x, player.y, player.z + stepZ)) {
+                    player.z += stepZ;
+                } else {
+                    player.vz = 0;
+                }
+
                 const wasOnGround = player.onGround;
-                player.onGround = !!groundBlock && player.vy <= 0.05;
-                const isSneaking = (keys['ShiftLeft'] || keys['ShiftRight']) && !player.flyMode;
-
-                if (player.onGround) {
-                    if (!wasOnGround) {
-                        const fallDist = player.fallStartY - player.y;
-                        if (groundBlock.matKey === 'slime' && !isSneaking) {
-                            player.vy = 13.8;
-                            player.onGround = false;
-                            player.fallStartY = player.y;
-                            playGameSound('slime');
-                        } else if (fallDist >= 3.0 && !player.flyMode && !isInWater()) {
-                            // 추락 데미지: 3칸당 1.5칸(3 HP)
-                            const fallDamage = Math.floor(fallDist / 3) * 3;
-                            if (fallDamage > 0) {
-                                triggerDamageEffect(fallDamage, `높은 곳에서 추락했습니다! (-${(fallDamage / 2).toFixed(1)}❤️)`);
-                                if (player.isDead) return;
-                            }
-                        }
-                    }
-                    player.coyoteTimer = 0.2;
-                    player.fallStartY = player.y;
-                    if (player.jumpBufferTimer > 0 && !player.flyMode) {
-                        player.vy = 8.5;
-                        player.onGround = false;
-                        player.jumpBufferTimer = 0;
-                        playGameSound('jump');
-                    }
-                } else {
-                    player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
-                    if (player.vy > 0) player.fallStartY = Math.max(player.fallStartY, player.y);
-                }
-                player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
-
-                let forwardInput = 0;
-                let rightInput = 0;
-                if (keys['KeyW']) forwardInput += 1;
-                if (keys['KeyS']) forwardInput -= 1;
-                if (keys['KeyD']) rightInput += 1;
-                if (keys['KeyA']) rightInput -= 1;
-
-                const sinY = Math.sin(player.yaw);
-                const cosY = Math.cos(player.yaw);
-                let moveX = -sinY * forwardInput + cosY * rightInput;
-                let moveZ = -cosY * forwardInput - sinY * rightInput;
-                const len = Math.hypot(moveX, moveZ);
-                if (len > 1) {
-                    moveX /= len;
-                    moveZ /= len;
-                }
-
-                const inWaterNow = isInWater();
-                const isIce = groundBlock && groundBlock.matKey === 'ice';
-                const isRunning = (player.isSprinting || keys['ControlLeft'] || keys['ControlRight']) && forwardInput > 0.1 && !isSneaking;
-                const speed = player.flyMode ? 14.0 :
-                              inWaterNow ? (isSneaking ? 7.8 : 2.3) :
-                              isSneaking ? 2.4 :
-                              isRunning ? 10.0 : 5.0;
-
-                if (isIce && player.onGround) {
-                    player.vx = player.vx * 0.94 + moveX * speed * 0.12;
-                    player.vz = player.vz * 0.94 + moveZ * speed * 0.12;
-                } else {
-                    player.vx = moveX * speed;
-                    player.vz = moveZ * speed;
-                }
-
-                if (player.flyMode) {
-                    let flyY = 0;
-                    if (keys['Space']) flyY += 1;
-                    if (keys['ShiftLeft'] || keys['ShiftRight']) flyY -= 1;
-                    player.vy = flyY * 9.5;
-                } else if (isClimbingLadder()) {
-                    if (keys['KeyW'] || keys['Space']) player.vy = 4.6;
-                    else if (keys['KeyS']) player.vy = -4.2;
-                    else player.vy = 0;
-                    player.fallStartY = player.y;
-                } else if (inWaterNow) {
-                    if (keys['Space']) player.vy = isSneaking ? 6.2 : 4.2;
-                    else if (isSneaking && len < 0.05) player.vy = -3.8;
-                    else if (isSneaking && len >= 0.05) player.vy = Math.sin(player.pitch) * 6.5;
-                    else if (len >= 0.05 && Math.abs(player.pitch) > 0.12) player.vy = Math.sin(player.pitch) * 3.2;
-                    else player.vy = Math.max(-2.2, player.vy - 9.0 * dt);
-                    player.fallStartY = player.y;
-                } else {
-                    player.vy -= 24.0 * dt;
-                }
-
-                const maxStepHeight = 0.62;
-                const nextX = player.x + player.vx * dt;
-                const hitX = checkAABBCollision(nextX, player.y + 0.05, player.z);
-                if (!hitX) {
-                    player.x = nextX;
-                } else {
-                    const stepUpY = hitX.box.maxY + 0.005;
-                    if (stepUpY - player.y <= maxStepHeight && !checkAABBCollision(nextX, stepUpY, player.z)) {
-                        player.x = nextX;
-                        player.y = stepUpY;
-                    } else {
-                        player.vx = 0;
-                    }
-                }
-
-                const nextZ = player.z + player.vz * dt;
-                const hitZ = checkAABBCollision(player.x, player.y + 0.05, nextZ);
-                if (!hitZ) {
-                    player.z = nextZ;
-                } else {
-                    const stepUpY = hitZ.box.maxY + 0.005;
-                    if (stepUpY - player.y <= maxStepHeight && !checkAABBCollision(player.x, stepUpY, nextZ)) {
-                        player.z = nextZ;
-                        player.y = stepUpY;
-                    } else {
-                        player.vz = 0;
-                    }
-                }
-
-                const nextY = player.y + player.vy * dt;
-                const hitY = checkAABBCollision(player.x, nextY, player.z);
+                const stepY = player.vy * dt;
+                const hitY = checkAABBCollision(player.x, player.y + stepY, player.z);
                 if (!hitY) {
-                    player.y = nextY;
+                    player.y += stepY;
+                    player.onGround = false;
+                    if (wasOnGround && player.vy <= 0) {
+                        player.coyoteTimer = 0.14;
+                    }
                 } else {
                     if (player.vy < 0) {
                         player.y = hitY.box.maxY;
+                        const fallDist = player.fallStartY - player.y;
+
+                        if (hitY.matKey === 'slime' && !isSneaking) {
+                            player.vy = Math.max(12.5, Math.min(20.0, Math.abs(player.vy) * 0.92));
+                            player.onGround = false;
+                            player.fallStartY = player.y;
+                            playGameSound('slime');
+                        } else {
+                            if (!player.flyMode && !player.isSpectator && !inWaterNow && fallDist >= 3.0) {
+                                const fallDmg = Math.floor(fallDist / 3) * 3;
+                                if (fallDmg > 0) {
+                                    triggerDamageEffect(fallDmg, '높은 곳에서 떨어져 추락사했습니다!');
+                                    if (player.isDead) return;
+                                }
+                            }
+                            player.vy = 0;
+                            player.onGround = true;
+                            player.coyoteTimer = 0.14;
+                            player.fallStartY = player.y;
+
+                            if (player.jumpBufferTimer > 0 && !player.flyMode) {
+                                player.vy = 8.5;
+                                player.onGround = false;
+                                player.coyoteTimer = 0;
+                                player.jumpBufferTimer = 0;
+                                playGameSound('jump');
+                            }
+                        }
                     } else if (player.vy > 0) {
-                        player.y = hitY.box.minY - (isSneaking ? 1.50 : 1.75) - 0.001;
+                        const height = isSneaking ? 1.50 : 1.75;
+                        player.y = hitY.box.minY - height;
+                        player.vy = 0;
                     }
-                    player.vy = 0;
                 }
 
-                if (player.z <= PARKOUR_START_Z + 5 && player.z >= PARKOUR_START_Z - 75) {
-                    if (player.x < -6) player.activeCourse = 'easy';
-                    else if (player.x > 6) player.activeCourse = 'hard';
-                    else player.activeCourse = 'medium';
-                } else {
+                if (player.onGround || player.vy > 0 || player.flyMode || climbingNow || inWaterNow) {
+                    player.fallStartY = Math.max(player.fallStartY, player.y);
+                }
+
+                if (player.y > 0.5 && player.z > -30 && player.z < 30 && Math.abs(player.x) < 25) {
                     player.activeCourse = null;
                 }
 

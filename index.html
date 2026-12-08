@@ -416,6 +416,7 @@
             lastSpaceTap: 0
         };
 
+        const keys = {};
         const remotePlayers = new Map();
         const activeArrows = [];
         const worldColliders = [];
@@ -502,7 +503,6 @@
                     ws.onmessage = (evt) => {
                         const buf = new Uint8Array(evt.data);
                         if (buf.length < 2) return;
-                        // 여러 MQTT 패킷이 한 프레임에 합쳐져 도착해도 모두 순회 파싱
                         let offset = 0;
                         while (offset < buf.length) {
                             const headerByte = buf[offset];
@@ -532,7 +532,6 @@
                                     this.broadcastState(true);
                                 }, 120);
                             } else if (packetType === 9) {
-                                // SUBACK 수신 즉시 전체 방 동기화 요청 및 내 위치 브로드캐스트
                                 this.sendPacket({ kind: 'sync-req', senderId: player.id });
                                 this.broadcastState(true);
                             } else if (packetType === 3) {
@@ -821,6 +820,26 @@
         scene.add(dirLight);
 
         function createNameTagSprite(text, textColor = '#ffffff') {
+            const c = document.createElement('canvas');
+            c.width = 360;
+            c.height = 72;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+            ctx.beginPath();
+            ctx.roundRect(10, 10, 340, 52, 18);
+            ctx.fill();
+            ctx.font = 'bold 26px "Noto Sans KR", sans-serif';
+            ctx.fillStyle = textColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 180, 36);
+            const tex = new THREE.CanvasTexture(c);
+            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+            const sprite = new THREE.Sprite(mat);
+            sprite.scale.set(2.4, 0.48, 1);
+            return sprite;
+        }
+
         function addBoxBlock(x, y, z, w, h, d, colorHex, isSolid = true, opacity = 1, extraType = null) {
             const geo = new THREE.BoxGeometry(w, h, d);
             const mat = new THREE.MeshLambertMaterial({
@@ -845,28 +864,12 @@
             return mesh;
         }
 
-        function addMovingPlatform(baseX, baseY, baseZ, w, h, d, perpX, perpZ, range, speed, colorHex) {
-            const mesh = new THREE.Mesh(
-                new THREE.BoxGeometry(w, h, d),
-                new THREE.MeshLambertMaterial({ color: colorHex })
-            );
-            mesh.position.set(baseX, baseY, baseZ);
-            scene.add(mesh);
-            const collider = {
-                minX: baseX - w / 2, maxX: baseX + w / 2,
-                minY: baseY - h / 2, maxY: baseY + h / 2,
-                minZ: baseZ - d / 2, maxZ: baseZ + d / 2,
-                extraType: 'moving'
-            };
-            worldColliders.push(collider);
-            movingPlatforms.push({
-                mesh, collider,
-                baseX, baseY, baseZ,
-                w, h, d,
-                perpX, perpZ,
-                range, speed,
-                phase: Math.random() * Math.PI * 2,
-                dx: 0, dz: 0
+        function addWaterZone(x, y, z, w, h, d) {
+            addBoxBlock(x, y, z, w, h, d, 0x0284c7, false, 0.55);
+            waterZones.push({
+                minX: x - w / 2, maxX: x + w / 2,
+                minY: y - h / 2, maxY: y + h / 2,
+                minZ: z - d / 2, maxZ: z + d / 2
             });
         }
 
@@ -884,7 +887,8 @@
             const collider = {
                 minX: baseX - w / 2, maxX: baseX + w / 2,
                 minY: y - h / 2, maxY: y + h / 2,
-                minZ: baseZ - d / 2, maxZ: baseZ + d / 2
+                minZ: baseZ - d / 2, maxZ: baseZ + d / 2,
+                extraType: 'moving'
             };
             worldColliders.push(collider);
             movingPlatforms.push({
@@ -895,7 +899,7 @@
         }
 
         function addIceBlock(x, y, z, w, h, d) {
-            addBoxBlock(x, y, z, w, h, d, 0xbae6fd, true, 0.95);
+            addBoxBlock(x, y, z, w, h, d, 0xbae6fd, true, 0.95, 'ice');
             iceZones.push({
                 minX: x - w / 2 - 0.1, maxX: x + w / 2 + 0.1,
                 minY: y + h / 2 - 0.1, maxY: y + h / 2 + 0.4,
@@ -904,7 +908,7 @@
         }
 
         function addHazardBlock(x, y, z, w, h, d) {
-            addBoxBlock(x, y, z, w, h, d, 0xdc2626, false, 0.92);
+            addBoxBlock(x, y, z, w, h, d, 0xdc2626, false, 0.92, 'hazard');
             hazardZones.push({
                 minX: x - w / 2, maxX: x + w / 2,
                 minY: y - h / 2, maxY: y + h / 2 + 0.25,
@@ -936,21 +940,18 @@
 
         function buildShopVillager() {
             const vGroup = new THREE.Group();
-            // 주민 로브 (갈색 가운)
             const robe = new THREE.Mesh(
                 new THREE.BoxGeometry(0.62, 1.15, 0.42),
                 new THREE.MeshLambertMaterial({ color: 0x78350f })
             );
             robe.position.y = 0.58;
 
-            // 팔짱 낀 팔
             const arms = new THREE.Mesh(
                 new THREE.BoxGeometry(0.82, 0.28, 0.34),
                 new THREE.MeshLambertMaterial({ color: 0x92400e })
             );
             arms.position.set(0, 0.88, 0.12);
 
-            // 주민 큰 머리 + 긴 코 + 초록 눈
             const head = new THREE.Mesh(
                 new THREE.BoxGeometry(0.52, 0.62, 0.52),
                 new THREE.MeshLambertMaterial({ color: 0xd97706 })
@@ -977,6 +978,34 @@
             vGroup.lookAt(0, 0, 0);
             scene.add(vGroup);
             shopVillagerMesh = vGroup;
+        }
+
+        function buildWorld() {
+            // 1) 중앙 광장 바닥 (석영 & 금블록 안전 구역)
+            addBoxBlock(0, -0.5, 0, 18, 1, 18, 0xe2e8f0, true);
+            addBoxBlock(0, -0.45, 0, 7.5, 1.02, 7.5, 0xfacc15, false);
+
+            // 중앙 팀 배정 발사기 오브젝트
+            const dispGroup = new THREE.Group();
+            const dispBox = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 1.1, 1.1),
+                new THREE.MeshLambertMaterial({ color: 0x475569 })
+            );
+            dispBox.position.y = 0.55;
+            const btnMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.32, 0.22, 0.16),
+                new THREE.MeshLambertMaterial({ color: 0xef4444 })
+            );
+            btnMesh.position.set(0, 0.65, 0.58);
+            const dispTag = createNameTagSprite('🎯 팀 배정 발사기 (우클릭)', '#38bdf8');
+            dispTag.position.y = 1.75;
+            dispGroup.add(dispBox, btnMesh, dispTag);
+            scene.add(dispGroup);
+            centralDispenserMesh = dispGroup;
+
+            // 상점 주민 NPC
+            buildShopVillager();
+
             // 2) 5개 팀 전용 고난도 24단계 테마 점프맵 레인
             TEAMS.forEach((team, tIdx) => {
                 const dirX = Math.sin(team.angle);
@@ -984,27 +1013,13 @@
                 const perpX = Math.cos(team.angle);
                 const perpZ = -Math.sin(team.angle);
 
-                // 팀 색깔 안내 다리 (광장 외곽 -> 팀 점프맵 입구)
+                // 팀 색깔 안내 다리
                 for (let b = 1; b <= 3; b++) {
                     const bd = 6.5 + b * 1.4;
                     addBoxBlock(dirX * bd, -0.5, dirZ * bd, 2.5, 1, 2.5, team.colorInt, true);
                 }
 
-                // 팀 시작 발판 (반경 12.5m 지점) + 팀 깃발 아치
-                const baseDist = 12.5;
-                addBoxBlock(dirX * baseDist, -0.5, dirZ * baseDist, 6.4, 1, 6.4, team.colorInt, true);
-                addBoxBlock(dirX * baseDist + perpX * 2.7, 2.0, dirZ * baseDist + perpZ * 2.7, 0.5, 4.5, 0.5, team.blockLight, true);
-                addBoxBlock(dirX * baseDist - perpX * 2.7, 2.0, dirZ * baseDist - perpZ * 2.7, 0.5, 4.5, 0.5, team.blockLight, true);
-                addBoxBlock(dirX * baseDist, 4.3, dirZ * baseDist, 6.0, 0.5, 0.6, team.colorInt, true);
-
-                // 점프맵 24단계 복합 난이도 코스
-                for (let step = 1; step <= 24; step++) {
-                    const dist = baseDist + 4.2 + step * 3.15;
-                    const height = step * 0.78;
-                    const sideOffset = Math.sin(step * 1.35 + tIdx) * 2.35;
-                    const bx = dirX * dist + perpX * sideOffset;
-                    const bz = dirZ * dist + perpZ * sideOffset;
-                // 팀 시작 발판 (반경 12m 지점) + 팀 깃발 아치
+                // 팀 시작 발판 + 팀 깃발 아치
                 const baseDist = 12.5;
                 addBoxBlock(dirX * baseDist, -0.5, dirZ * baseDist, 6.2, 1, 6.2, team.colorInt, true);
                 addBoxBlock(dirX * baseDist + perpX * 2.6, 2.0, dirZ * baseDist + perpZ * 2.6, 0.5, 4.5, 0.5, team.blockLight, true);
@@ -1025,10 +1040,8 @@
                         addBoxBlock(bx, height - 0.5, bz, 4.2, 0.9, 4.2, 0xffffff, true);
                         addCheckpointPad(bx, height, bz, team.id, `${step}단계`);
                     } else if (step % 5 === 0) {
-                        // 좌우 왕복 이동 발판
                         addMovingPlatform(bx, height - 0.5, bz, 2.4, 0.8, 2.4, perpX, perpZ, 2.6, 1.8, team.colorInt);
                     } else if (step % 3 === 0) {
-                        // 미끄러운 빙판 발판
                         addIceBlock(bx, height - 0.5, bz, 2.35, 0.85, 2.35);
                     } else {
                         const blockCol = step % 2 === 0 ? team.colorInt : team.blockLight;
@@ -1238,6 +1251,23 @@
             }
         }
 
+        function updateFirstPersonHandVisual() {
+            const held = player.hotbar[player.selectedSlot];
+            firstPersonHandGroup.visible = !player.thirdPerson;
+            if (!held) {
+                fpWeapon.visible = false;
+                return;
+            }
+            fpWeapon.visible = true;
+            fpWeapon.material.color.setHex(
+                held.id.startsWith('netherite') ? 0x27272a :
+                held.id.startsWith('diamond') ? 0x22d3ee :
+                held.id === 'bow' ? 0x92400e :
+                held.id === 'heal_potion' ? 0xf43f5e :
+                held.id === 'golden_apple' ? 0xfacc15 : 0xe2e8f0
+            );
+        }
+
         const localAvatar = createPlayerAvatar('나', null);
         localAvatar.root.visible = false;
 
@@ -1291,6 +1321,15 @@
         // =========================================================================
         // 7. 팀 배정(각 팀 최대 2명), 상점 구매, 공격·활·방패·순위 집계
         // =========================================================================
+        function getTotalArmorDefense() {
+            let def = 0;
+            if (player.armor.helmet) def += player.armor.helmet.defense || 0;
+            if (player.armor.chest) def += player.armor.chest.defense || 0;
+            if (player.armor.leggings) def += player.armor.leggings.defense || 0;
+            if (player.armor.boots) def += player.armor.boots.defense || 0;
+            return def;
+        }
+
         function getTeamCounts() {
             const counts = { blue: 0, green: 0, yellow: 0, purple: 0, red: 0 };
             if (player.teamId && counts[player.teamId] !== undefined) counts[player.teamId]++;
@@ -1396,6 +1435,80 @@
             if (player.devMode) {
                 netBridge.broadcastPhaseSnapshot();
             }
+        }
+
+        function finishPvPAndShowRankings() {
+            const teamStats = new Map();
+            TEAMS.forEach(t => {
+                teamStats.set(t.id, {
+                    teamId: t.id,
+                    teamName: t.name,
+                    colorHex: t.colorHex,
+                    members: [],
+                    aliveCount: 0,
+                    usedBottles: 0
+                });
+            });
+
+            const addMemberStat = (nick, tid, alive, used) => {
+                if (!tid || !teamStats.has(tid)) return;
+                const st = teamStats.get(tid);
+                st.members.push(`${nick}${alive ? '' : '(탈락)'}`);
+                if (alive) st.aliveCount++;
+                st.usedBottles += (used || 0);
+            };
+
+            if (!player.devMode && player.teamId) {
+                addMemberStat(player.nickname, player.teamId, player.alive, player.usedBottles);
+            }
+            remotePlayers.forEach(entry => {
+                if (entry.data.teamId) {
+                    addMemberStat(entry.data.nickname || '플레이어', entry.data.teamId, entry.data.alive !== false, entry.data.usedBottles || 0);
+                }
+            });
+
+            const ranked = Array.from(teamStats.values())
+                .filter(st => st.members.length > 0)
+                .sort((a, b) => {
+                    if (b.aliveCount !== a.aliveCount) return b.aliveCount - a.aliveCount;
+                    return a.usedBottles - b.usedBottles;
+                });
+
+            gameState.rankings = ranked;
+            gameState.phase = 'lobby';
+            gameState.timeLeft = 0;
+            gameState.dispenserHidden = false;
+            if (centralDispenserMesh) centralDispenserMesh.visible = true;
+            updatePhaseHUD();
+            renderRankingModal(ranked);
+
+            if (player.devMode) {
+                netBridge.broadcastPhaseSnapshot();
+            }
+        }
+
+        function renderRankingModal(ranked) {
+            const listEl = document.getElementById('ranking-list');
+            if (!listEl) return;
+            if (!ranked || ranked.length === 0) {
+                listEl.innerHTML = `<div class="p-4 rounded-2xl bg-slate-800/80 text-center text-sm text-slate-300">참가한 팀 기록이 없습니다.</div>`;
+            } else {
+                const medals = ['🥇 1등 (우승)', '🥈 2등', '🥉 3등', '4등', '5등'];
+                listEl.innerHTML = ranked.map((st, idx) => `
+                    <div class="p-3.5 rounded-2xl bg-slate-800/90 border flex items-center justify-between" style="border-color:${st.colorHex}">
+                        <div>
+                            <div class="font-black text-sm" style="color:${st.colorHex}">${medals[idx] || (idx + 1) + '등'} · ${st.teamName}</div>
+                            <div class="text-xs text-slate-200 mt-0.5">팀원: ${escapeHtml(st.members.join(', '))}</div>
+                        </div>
+                        <div class="text-right text-xs">
+                            <div class="font-bold text-emerald-300">생존 ${st.aliveCount}명</div>
+                            <div class="text-slate-300">사용 물병: <b>${st.usedBottles}</b>병</div>
+                        </div>
+                    </div>
+                `).join('');
+            }
+            document.getElementById('ranking-modal').classList.remove('hidden');
+            if (document.pointerLockElement) document.exitPointerLock();
         }
 
         // 공격 및 원거리 활 발사
@@ -1542,201 +1655,54 @@
             }
             updatePlayerHUD();
             netBridge.broadcastState(true);
-            // 물병 아이템 획득 (물병은 게임을 해도 맵에서 사라지지 않고 계속 유지됨)
-            const nowTime = performance.now();
-            for (const b of bottlePickups) {
-                b.mesh.rotation.y += dt * 2.2;
-                b.mesh.position.y = b.y + Math.sin(nowTime * 0.004 + b.x) * 0.08;
-                if (nowTime < b.cooldownUntil) continue;
-                if (Math.hypot(player.x - b.x, (player.y - 0.8) - b.y, player.z - b.z) < 1.25) {
-                    b.cooldownUntil = nowTime + 4000;
-                    if (b.isGolden) {
-                        player.goldenBottles++;
-                        showToast('✨ 황금 물병 획득! (+1, 물병은 유지됩니다)');
-                    } else {
-                        player.normalBottles++;
-                        showToast('💧 일반 물병 획득! (+1, 물병은 유지됩니다)');
-                    }
-                    playTone(880, 'sine', 0.12, 0.14);
-                    updatePlayerHUD();
-                    savePersistentSession();
+        }
+
+        function handleRemoteEvent(ev) {
+            if (!ev || !ev.type) return;
+            if (ev.type === 'chat' && ev.data && ev.data.text) {
+                appendChatMessage(ev.senderName || '플레이어', ev.data.text, '#e2e8f0');
+            } else if (ev.type === 'swing') {
+                const entry = remotePlayers.get(ev.senderId);
+                if (entry) entry.avatar.swingAnim = 0.25;
+            } else if (ev.type === 'hit' && ev.data) {
+                if (ev.data.targetId === player.id) {
+                    applyIncomingDamage(ev.data.damage || 1, ev.data.kx || 0, ev.data.kz || 0, ev.senderName || '상대');
+                } else {
+                    const targetEntry = remotePlayers.get(ev.data.targetId);
+                    if (targetEntry) targetEntry.avatar.hurtAnim = 0.3;
                 }
+            } else if (ev.type === 'shoot_arrow' && ev.data && ev.data.pos && ev.data.dir) {
+                spawnArrowProjectile(ev.data.pos, ev.data.dir, ev.senderId, null, ev.data.damage || 3.0);
+            } else if (ev.type === 'round_cmd' && ev.data && ev.data.fromDev) {
+                if (ev.data.phase === 'end') {
+                    finishPvPAndShowRankings();
+                } else if (ev.data.phase) {
+                    startRoundPhase(ev.data.phase);
+                }
+            }
+        }
+
+        function applyRemotePhaseSnapshot(snap) {
+            if (!snap || !snap.fromDev || player.devMode) return;
+            if (snap.phase && snap.phase !== gameState.phase) {
+                if (snap.phase === 'lobby' && snap.rankings) {
+                    gameState.phase = 'lobby';
+                    gameState.timeLeft = 0;
+                    gameState.dispenserHidden = false;
+                    if (centralDispenserMesh) centralDispenserMesh.visible = true;
+                    updatePhaseHUD();
+                    renderRankingModal(snap.rankings);
+                } else {
+                    startRoundPhase(snap.phase, snap.timeLeft || 60);
+                }
+            } else if (typeof snap.timeLeft === 'number' && Math.abs(gameState.timeLeft - snap.timeLeft) > 3) {
+                gameState.timeLeft = snap.timeLeft;
             }
         }
 
         // =========================================================================
-        // 10. 물리 엔진, 수중·사다리·움직이는 발판·체크포인트·충돌 감지, 렌더링 루프
+        // 8. UI 렌더링 (핫바, 상점, HUD, 채팅, 순위표)
         // =========================================================================
-        let standingMovingPlatform = null;
-        let standingOnIce = false;
-
-        function checkZones() {
-            player.inWater = false;
-            for (const w of waterZones) {
-                if (player.x >= w.minX && player.x <= w.maxX &&
-                    player.y - 1.2 <= w.maxY && player.y >= w.minY &&
-                    player.z >= w.minZ && player.z <= w.maxZ) {
-                    player.inWater = true;
-                    break;
-                }
-            }
-            const waterOv = document.getElementById('water-overlay');
-            if (waterOv) waterOv.classList.toggle('hidden', !player.inWater);
-
-            player.onLadder = false;
-            for (const l of ladderZones) {
-                if (player.x >= l.minX && player.x <= l.maxX &&
-                    player.y - 1.65 <= l.maxY && player.y >= l.minY &&
-                    player.z >= l.minZ && player.z <= l.maxZ) {
-                    player.onLadder = true;
-                    break;
-                }
-            }
-
-            // 위험 용암/가시 블록 접촉 시 즉시 체크포인트 복귀
-            if (!player.devMode || !player.devGodMode) {
-                for (const h of hazardZones) {
-                    if (player.x + 0.25 >= h.minX && player.x - 0.25 <= h.maxX &&
-                        player.y - 1.65 <= h.maxY && player.y >= h.minY &&
-                        player.z + 0.25 >= h.minZ && player.z - 0.25 <= h.maxZ) {
-                        playTone(140, 'sawtooth', 0.2, 0.18);
-                        teleportToTeamLane();
-                        showToast('🔥 위험 함정에 닿아 마지막 체크포인트로 복귀했습니다!', 'bg-rose-950 border-rose-400 text-white');
-                        break;
-                    }
-                }
-            }
-
-            // 중간 체크포인트 자동 저장 감지
-            for (const cp of checkpoints) {
-                if (player.teamId && cp.teamId !== player.teamId) continue;
-                if (Math.hypot(player.x - cp.x, player.y - cp.y, player.z - cp.z) <= cp.radius) {
-                    if (!activeCheckpoint || activeCheckpoint.step < cp.step || activeCheckpoint.teamId !== cp.teamId) {
-                        activeCheckpoint = cp;
-                        playTone(660, 'triangle', 0.16, 0.15);
-                        showToast(`🚩 체크포인트 저장 완료! (${cp.step}단계 지점)`, 'bg-emerald-950 border-emerald-400 text-emerald-200');
-                    }
-                }
-            }
-        }
-
-        function resolvePlayerCollisions(dt) {
-            const halfW = 0.34;
-            const eyeH = player.sneaking ? 1.32 : 1.65;
-
-            if (standingMovingPlatform) {
-                player.x += standingMovingPlatform.dx;
-                player.z += standingMovingPlatform.dz;
-            }
-
-            player.x += player.vx * dt;
-            for (const box of worldColliders) {
-                if (player.y - eyeH < box.maxY - 0.08 && player.y + 0.15 > box.minY) {
-                    if (player.z + halfW > box.minZ && player.z - halfW < box.maxZ) {
-                        if (player.x + halfW > box.minX && player.x - halfW < box.maxX) {
-                            if (player.vx > 0) player.x = box.minX - halfW;
-                            else if (player.vx < 0) player.x = box.maxX + halfW;
-                            player.vx = 0;
-                        }
-                    }
-                }
-            }
-
-            player.z += player.vz * dt;
-            for (const box of worldColliders) {
-                if (player.y - eyeH < box.maxY - 0.08 && player.y + 0.15 > box.minY) {
-                    if (player.x + halfW > box.minX && player.x - halfW < box.maxX) {
-                        if (player.z + halfW > box.minZ && player.z - halfW < box.maxZ) {
-                            if (player.vz > 0) player.z = box.minZ - halfW;
-                            else if (player.vz < 0) player.z = box.maxZ + halfW;
-                            player.vz = 0;
-                        }
-                    }
-                }
-            }
-
-            player.y += player.vy * dt;
-            player.onGround = false;
-            standingMovingPlatform = null;
-            standingOnIce = false;
-
-            for (const box of worldColliders) {
-                if (player.x + halfW > box.minX && player.x - halfW < box.maxX &&
-                    player.z + halfW > box.minZ && player.z - halfW < box.maxZ) {
-                    if (player.y - eyeH <= box.maxY && player.y - eyeH >= box.maxY - 0.5 && player.vy <= 0) {
-                        player.y = box.maxY + eyeH;
-                        player.vy = 0;
-                        player.onGround = true;
-                        if (box.extraType === 'ice') standingOnIce = true;
-                        if (box.extraType === 'moving') {
-                            standingMovingPlatform = movingPlatforms.find(mp => mp.collider === box) || null;
-                        }
-                    } else if (player.y + 0.15 >= box.minY && player.y - eyeH < box.minY && player.vy > 0) {
-                        player.y = box.minY - 0.15;
-                        player.vy = 0;
-                    }
-                }
-            }
-
-            if (player.y < -8) {
-                if (gameState.phase === 'pvp') teleportToJungleArena();
-                else teleportToTeamLane();
-                showToast(activeCheckpoint ? `🚩 체크포인트(${activeCheckpoint.step}단계)로 복귀했습니다!` : '💧 아래로 떨어져 시작점으로 복귀했습니다!');
-            }
-        }
-
-        function updatePhysicsAndGameplay(dt) {
-            if (!gameState.started) return;
-
-            // 좌우 왕복 이동 발판 업데이트
-            for (const mp of movingPlatforms) {
-                mp.phase += dt * mp.speed;
-                const offset = Math.sin(mp.phase) * mp.range;
-                const newX = mp.baseX + mp.perpX * offset;
-                const newZ = mp.baseZ + mp.perpZ * offset;
-                mp.dx = newX - mp.mesh.position.x;
-                mp.dz = newZ - mp.mesh.position.z;
-                mp.mesh.position.set(newX, mp.baseY, newZ);
-                mp.collider.minX = newX - mp.w / 2;
-                mp.collider.maxX = newX + mp.w / 2;
-                mp.collider.minZ = newZ - mp.d / 2;
-                mp.collider.maxZ = newZ + mp.d / 2;
-            }
-
-            checkZones();
-
-            player.sneaking = !!keys['ShiftLeft'] || !!keys['ShiftRight'];
-            player.sprinting = (!!keys['ControlLeft'] || !!keys['ControlRight']) && !player.sneaking;
-
-            let moveForward = 0, moveRight = 0;
-            if (!isAnyModalOpen()) {
-                if (keys['KeyW']) moveForward += 1;
-                if (keys['KeyS']) moveForward -= 1;
-                if (keys['KeyD']) moveRight += 1;
-                if (keys['KeyA']) moveRight -= 1;
-            }
-
-            const baseSpeed = player.inWater ? 3.8 : 5.7;
-            const speed = player.devFlying ? 14 : (player.sneaking ? 3.0 : (player.sprinting ? 8.3 : baseSpeed));
-            const sinY = Math.sin(player.yaw);
-            const cosY = Math.cos(player.yaw);
-
-            const wishX = (-sinY * moveForward + cosY * moveRight);
-            const wishZ = (-cosY * moveForward - sinY * moveRight);
-            const wishLen = Math.hypot(wishX, wishZ);
-            if (wishLen > 0) {
-                const targetVx = (wishX / wishLen) * speed;
-                const targetVz = (wishZ / wishLen) * speed;
-                const accel = standingOnIce ? 0.14 : 0.65;
-                player.vx += (targetVx - player.vx) * accel;
-                player.vz += (targetVz - player.vz) * accel;
-            } else {
-                const friction = standingOnIce ? 0.94 : 0.70;
-                player.vx *= friction;
-                player.vz *= friction;
-            }
-        }
-
         function renderHotbar() {
             const container = document.getElementById('hotbar-container');
             container.innerHTML = '';
@@ -2010,38 +1976,137 @@
             netBridge.sendEvent('chat', { text: raw });
         }
 
-        function savePersistentSession() {
-            try {
-                const key = `wwmc_save_${gameState.roomCode}_${player.nickname}`;
-                localStorage.setItem(key, JSON.stringify({
-                    teamId: player.teamId,
-                    normalBottles: player.normalBottles,
-                    goldenBottles: player.goldenBottles,
-                    usedBottles: player.usedBottles,
-                    phase: gameState.phase,
-                    timeLeft: gameState.timeLeft,
-                    ts: Date.now()
-                }));
-            } catch (e) {}
-        }
-
-        function restorePersistentSession() {
-            try {
-                const key = `wwmc_save_${gameState.roomCode}_${player.nickname}`;
-                const raw = localStorage.getItem(key);
-                if (!raw) return;
-                const saved = JSON.parse(raw);
-                if (Date.now() - (saved.ts || 0) < 1000 * 60 * 30) {
-                    if (saved.teamId) player.teamId = saved.teamId;
-                    player.normalBottles = saved.normalBottles || 0;
-                    player.goldenBottles = saved.goldenBottles || 0;
-                    player.usedBottles = saved.usedBottles || 0;
-                    if (saved.phase && saved.phase !== 'lobby') {
-                        startRoundPhase(saved.phase, Math.max(15, Math.ceil(saved.timeLeft || 60)));
-                    }
+        // =========================================================================
+        // 9. 입력 컨트롤 (키보드 · 마우스 · 개발자 단축키)
+        // =========================================================================
+        window.addEventListener('keydown', (e) => {
+            if (e.shiftKey && e.code === 'KeyZ') {
+                e.preventDefault();
+                if (!gameState.started) return;
+                const chatWrap = document.getElementById('chat-input-wrap');
+                if (chatWrap.classList.contains('hidden')) {
+                    chatWrap.classList.remove('hidden');
+                    if (document.pointerLockElement) document.exitPointerLock();
+                    setTimeout(() => document.getElementById('chat-input').focus(), 20);
+                } else {
+                    chatWrap.classList.add('hidden');
+                    lockPointerSafe();
                 }
-            } catch (e) {}
-        }
+                return;
+            }
+
+            if (!document.getElementById('chat-input-wrap').classList.contains('hidden')) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    processChatSubmission();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    document.getElementById('chat-input-wrap').classList.add('hidden');
+                    lockPointerSafe();
+                }
+                return;
+            }
+
+            if (e.key === 'Escape') {
+                closeAllModals();
+                return;
+            }
+
+            if (!gameState.started) return;
+
+            if (player.devMode && e.key === 'Enter' && e.shiftKey) {
+                e.preventDefault();
+                player.devGodMode = !player.devGodMode;
+                document.getElementById('hud-dev-god').textContent = player.devGodMode ? 'ON' : 'OFF';
+                updatePlayerHUD();
+                showToast(`🛡️ 개발자 무적모드: ${player.devGodMode ? '활성화 (데미지 면역)' : '해제'}`);
+                return;
+            }
+
+            if (e.key === 'Enter' && !e.shiftKey) {
+                player.shieldBlocking = true;
+            }
+
+            if (e.code === 'Space') {
+                const now = performance.now();
+                if (player.devMode && now - player.lastSpaceTap < 280) {
+                    player.devFlying = !player.devFlying;
+                    player.vy = 0;
+                    showToast(`🕊️ 개발자 비행 모드: ${player.devFlying ? 'ON' : 'OFF'}`);
+                }
+                player.lastSpaceTap = now;
+            }
+            if (player.devMode && e.code === 'KeyV') {
+                player.devInvisible = !player.devInvisible;
+                showToast(`👻 개발자 은신 모드: ${player.devInvisible ? 'ON' : 'OFF'}`);
+                netBridge.broadcastState(true);
+            }
+            if (player.devMode && e.code === 'KeyH') {
+                player.hideHudBars = !player.hideHudBars;
+                updatePlayerHUD();
+            }
+
+            if (e.code === 'KeyB') {
+                if (gameState.phase === 'shop' || gameState.phase === 'lobby' || player.devMode) {
+                    if (document.getElementById('shop-modal').classList.contains('hidden')) openShopModal();
+                    else closeAllModals();
+                } else {
+                    showToast('🏪 상점은 광장 또는 [상점 정비 시간]에만 열 수 있습니다!');
+                }
+            }
+
+            if (e.code === 'F4') {
+                e.preventDefault();
+                player.thirdPerson = !player.thirdPerson;
+                localAvatar.root.visible = player.thirdPerson;
+                updateFirstPersonHandVisual();
+                showToast(`🎥 시점 전환: ${player.thirdPerson ? '3인칭 백뷰' : '1인칭 시점'}`);
+            }
+
+            if (e.code === 'KeyR' && !isAnyModalOpen()) {
+                if (gameState.phase === 'pvp') teleportToJungleArena();
+                else teleportToTeamLane();
+                showToast('🔄 구역 시작 지점으로 복귀했습니다.');
+            }
+
+            if (e.code.startsWith('Digit')) {
+                const num = parseInt(e.code.replace('Digit', ''), 10);
+                if (num >= 1 && num <= 9) {
+                    player.selectedSlot = num - 1;
+                    renderHotbar();
+                    netBridge.broadcastState(true);
+                }
+            }
+
+            keys[e.code] = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+            if (e.key === 'Enter') player.shieldBlocking = false;
+        });
+
+        window.addEventListener('blur', () => {
+            for (const k in keys) keys[k] = false;
+            player.shieldBlocking = false;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!gameState.started || document.pointerLockElement !== canvas) return;
+            const sens = 0.0022;
+            player.yaw -= e.movementX * sens;
+            player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch - e.movementY * sens));
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!gameState.started || isAnyModalOpen()) return;
+            if (document.pointerLockElement !== canvas) {
+                lockPointerSafe();
+            }
+            if (e.button === 0) performPrimaryAttack();
+            else if (e.button === 2) performSecondaryInteract();
+        });
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
 
         // =========================================================================
         // 10. 물리 엔진, 수중·사다리·이동발판·체크포인트·충돌 감지, 렌더링 루프
@@ -2243,246 +2308,6 @@
                 player.vz *= friction;
             }
 
-            if (e.shiftKey && e.code === 'KeyZ') {
-                e.preventDefault();
-                if (!gameState.started) return;
-                const chatWrap = document.getElementById('chat-input-wrap');
-                if (chatWrap.classList.contains('hidden')) {
-                    chatWrap.classList.remove('hidden');
-                    if (document.pointerLockElement) document.exitPointerLock();
-                    setTimeout(() => document.getElementById('chat-input').focus(), 20);
-                } else {
-                    chatWrap.classList.add('hidden');
-                    lockPointerSafe();
-                }
-                return;
-            }
-
-            if (!document.getElementById('chat-input-wrap').classList.contains('hidden')) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    processChatSubmission();
-                } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    document.getElementById('chat-input-wrap').classList.add('hidden');
-                    lockPointerSafe();
-                }
-                return;
-            }
-
-            if (e.key === 'Escape') {
-                closeAllModals();
-                return;
-            }
-
-            if (!gameState.started) return;
-
-            if (player.devMode && e.key === 'Enter' && e.shiftKey) {
-                e.preventDefault();
-                player.devGodMode = !player.devGodMode;
-                document.getElementById('hud-dev-god').textContent = player.devGodMode ? 'ON' : 'OFF';
-                updatePlayerHUD();
-                showToast(`🛡️ 개발자 무적모드: ${player.devGodMode ? '활성화 (데미지 면역)' : '해제'}`);
-                return;
-            }
-
-            if (e.key === 'Enter' && !e.shiftKey) {
-                player.shieldBlocking = true;
-            }
-
-            if (e.code === 'Space') {
-                const now = performance.now();
-                if (player.devMode && now - player.lastSpaceTap < 280) {
-                    player.devFlying = !player.devFlying;
-                    player.vy = 0;
-                    showToast(`🕊️ 개발자 비행 모드: ${player.devFlying ? 'ON' : 'OFF'}`);
-                }
-                player.lastSpaceTap = now;
-            }
-            if (player.devMode && e.code === 'KeyV') {
-                player.devInvisible = !player.devInvisible;
-                showToast(`👻 개발자 은신 모드: ${player.devInvisible ? 'ON' : 'OFF'}`);
-                netBridge.broadcastState(true);
-            }
-            if (player.devMode && e.code === 'KeyH') {
-                player.hideHudBars = !player.hideHudBars;
-                updatePlayerHUD();
-            }
-
-            if (e.code === 'KeyB') {
-                if (gameState.phase === 'shop' || gameState.phase === 'lobby' || player.devMode) {
-                    if (document.getElementById('shop-modal').classList.contains('hidden')) openShopModal();
-                    else closeAllModals();
-                } else {
-                    showToast('🏪 상점은 광장 또는 [상점 정비 시간]에만 열 수 있습니다!');
-                }
-            }
-
-            if (e.code === 'F4') {
-                e.preventDefault();
-                player.thirdPerson = !player.thirdPerson;
-                localAvatar.root.visible = player.thirdPerson;
-                updateFirstPersonHandVisual();
-                showToast(`🎥 시점 전환: ${player.thirdPerson ? '3인칭 백뷰' : '1인칭 시점'}`);
-            }
-
-            if (e.code === 'KeyR' && !isAnyModalOpen()) {
-                if (gameState.phase === 'pvp') teleportToJungleArena();
-                else teleportToTeamLane();
-                showToast('🔄 구역 시작 지점으로 복귀했습니다.');
-            }
-
-            if (e.code.startsWith('Digit')) {
-                const num = parseInt(e.code.replace('Digit', ''), 10);
-                if (num >= 1 && num <= 9) {
-                    player.selectedSlot = num - 1;
-                    renderHotbar();
-                    netBridge.broadcastState(true);
-                }
-            }
-
-            keys[e.code] = true;
-        });
-
-        window.addEventListener('keyup', (e) => {
-            keys[e.code] = false;
-            if (e.key === 'Enter') player.shieldBlocking = false;
-        });
-
-        window.addEventListener('blur', () => {
-            for (const k in keys) keys[k] = false;
-            player.shieldBlocking = false;
-        });
-
-        window.addEventListener('mousemove', (e) => {
-            if (!gameState.started || document.pointerLockElement !== canvas) return;
-            const sens = 0.0022;
-            player.yaw -= e.movementX * sens;
-            player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch - e.movementY * sens));
-        });
-
-        canvas.addEventListener('mousedown', (e) => {
-            if (!gameState.started || isAnyModalOpen()) return;
-            if (document.pointerLockElement !== canvas) {
-                lockPointerSafe();
-            }
-            if (e.button === 0) performPrimaryAttack();
-            else if (e.button === 2) performSecondaryInteract();
-        });
-        window.addEventListener('contextmenu', (e) => e.preventDefault());
-
-        // =========================================================================
-        // 10. 물리 엔진, 수중·사다리·충돌 감지, 렌더링 루프
-        // =========================================================================
-        function checkZones() {
-            player.inWater = false;
-            for (const w of waterZones) {
-                if (player.x >= w.minX && player.x <= w.maxX &&
-                    player.y - 1.2 <= w.maxY && player.y >= w.minY &&
-                    player.z >= w.minZ && player.z <= w.maxZ) {
-                    player.inWater = true;
-                    break;
-                }
-            }
-            const waterOv = document.getElementById('water-overlay');
-            if (waterOv) waterOv.classList.toggle('hidden', !player.inWater);
-
-            player.onLadder = false;
-            for (const l of ladderZones) {
-                if (player.x >= l.minX && player.x <= l.maxX &&
-                    player.y - 1.65 <= l.maxY && player.y >= l.minY &&
-                    player.z >= l.minZ && player.z <= l.maxZ) {
-                    player.onLadder = true;
-                    break;
-                }
-            }
-        }
-
-        function resolvePlayerCollisions(dt) {
-            const halfW = 0.34;
-            const eyeH = player.sneaking ? 1.32 : 1.65;
-
-            player.x += player.vx * dt;
-            for (const box of worldColliders) {
-                if (player.y - eyeH < box.maxY - 0.05 && player.y + 0.15 > box.minY) {
-                    if (player.z + halfW > box.minZ && player.z - halfW < box.maxZ) {
-                        if (player.x + halfW > box.minX && player.x - halfW < box.maxX) {
-                            if (player.vx > 0) player.x = box.minX - halfW;
-                            else if (player.vx < 0) player.x = box.maxX + halfW;
-                            player.vx = 0;
-                        }
-                    }
-                }
-            }
-
-            player.z += player.vz * dt;
-            for (const box of worldColliders) {
-                if (player.y - eyeH < box.maxY - 0.05 && player.y + 0.15 > box.minY) {
-                    if (player.x + halfW > box.minX && player.x - halfW < box.maxX) {
-                        if (player.z + halfW > box.minZ && player.z - halfW < box.maxZ) {
-                            if (player.vz > 0) player.z = box.minZ - halfW;
-                            else if (player.vz < 0) player.z = box.maxZ + halfW;
-                            player.vz = 0;
-                        }
-                    }
-                }
-            }
-
-            player.y += player.vy * dt;
-            player.onGround = false;
-            for (const box of worldColliders) {
-                if (player.x + halfW > box.minX && player.x - halfW < box.maxX &&
-                    player.z + halfW > box.minZ && player.z - halfW < box.maxZ) {
-                    if (player.y - eyeH <= box.maxY && player.y - eyeH >= box.maxY - 0.45 && player.vy <= 0) {
-                        player.y = box.maxY + eyeH;
-                        player.vy = 0;
-                        player.onGround = true;
-                    } else if (player.y + 0.15 >= box.minY && player.y - eyeH < box.minY && player.vy > 0) {
-                        player.y = box.minY - 0.15;
-                        player.vy = 0;
-                    }
-                }
-            }
-
-            if (player.y < -12) {
-                if (gameState.phase === 'pvp') teleportToJungleArena();
-                else teleportToTeamLane();
-                showToast('💧 아래로 떨어져 구역 시작점으로 복귀했습니다!');
-            }
-        }
-
-        function updatePhysicsAndGameplay(dt) {
-            if (!gameState.started) return;
-
-            checkZones();
-
-            player.sneaking = !!keys['ShiftLeft'] || !!keys['ShiftRight'];
-            player.sprinting = (!!keys['ControlLeft'] || !!keys['ControlRight']) && !player.sneaking;
-
-            let moveForward = 0, moveRight = 0;
-            if (!isAnyModalOpen()) {
-                if (keys['KeyW']) moveForward += 1;
-                if (keys['KeyS']) moveForward -= 1;
-                if (keys['KeyD']) moveRight += 1;
-                if (keys['KeyA']) moveRight -= 1;
-            }
-
-            const baseSpeed = player.inWater ? 3.8 : 5.6;
-            const speed = player.devFlying ? 14 : (player.sneaking ? 3.0 : (player.sprinting ? 8.2 : baseSpeed));
-            const sinY = Math.sin(player.yaw);
-            const cosY = Math.cos(player.yaw);
-
-            const wishX = (-sinY * moveForward + cosY * moveRight);
-            const wishZ = (-cosY * moveForward - sinY * moveRight);
-            const wishLen = Math.hypot(wishX, wishZ);
-            if (wishLen > 0) {
-                player.vx = (wishX / wishLen) * speed;
-                player.vz = (wishZ / wishLen) * speed;
-            } else {
-                player.vx *= 0.72;
-                player.vz *= 0.72;
-            }
-
             if (player.devFlying) {
                 player.vy = 0;
                 if (!isAnyModalOpen()) {
@@ -2513,19 +2338,20 @@
                 firstPersonHandGroup.rotation.x = 0;
             }
 
-            // 물병 아이템 획득
+            // 물병 아이템 획득 (물병은 게임을 해도 사라지지 않고 유지됨)
+            const nowTime = performance.now();
             for (const b of bottlePickups) {
-                if (b.collected) continue;
                 b.mesh.rotation.y += dt * 2.2;
+                b.mesh.position.y = b.y + Math.sin(nowTime * 0.004 + b.x) * 0.08;
+                if (nowTime < b.cooldownUntil) continue;
                 if (Math.hypot(player.x - b.x, (player.y - 0.8) - b.y, player.z - b.z) < 1.25) {
-                    b.collected = true;
-                    b.mesh.visible = false;
+                    b.cooldownUntil = nowTime + 4000;
                     if (b.isGolden) {
                         player.goldenBottles++;
-                        showToast('✨ 황금 물병 획득! (+1)');
+                        showToast('✨ 황금 물병 획득! (+1, 물병은 유지됩니다)');
                     } else {
                         player.normalBottles++;
-                        showToast('💧 일반 물병 획득! (+1)');
+                        showToast('💧 일반 물병 획득! (+1, 물병은 유지됩니다)');
                     }
                     playTone(880, 'sine', 0.12, 0.14);
                     updatePlayerHUD();

@@ -12,14 +12,14 @@
         * { box-sizing: border-box; user-select: none; }
         body, html {
             margin: 0; padding: 0; width: 100%; height: 100%;
-            overflow: hidden; background-color: #111827;
+            overflow: hidden; background-color: #0f172a;
             font-family: 'Noto Sans KR', sans-serif;
         }
         #game-canvas {
             position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1;
         }
         .mc-panel {
-            background: rgba(17, 24, 39, 0.86);
+            background: rgba(15, 23, 42, 0.86);
             border: 2px solid rgba(255, 255, 255, 0.22);
             box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
             backdrop-filter: blur(8px);
@@ -34,8 +34,8 @@
         .mc-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #1d4ed8; }
         .hotbar-slot {
             width: 50px; height: 50px;
-            background: rgba(31, 41, 55, 0.85);
-            border: 2px solid #6b7280;
+            background: rgba(30, 41, 59, 0.88);
+            border: 2px solid #64748b;
             border-radius: 10px;
             display: flex; flex-direction: column;
             align-items: center; justify-content: center;
@@ -44,7 +44,7 @@
         }
         .hotbar-slot.active {
             border-color: #facc15;
-            background: rgba(250, 204, 21, 0.2);
+            background: rgba(250, 204, 21, 0.22);
             transform: translateY(-4px) scale(1.06);
             box-shadow: 0 0 14px rgba(250, 204, 21, 0.45);
         }
@@ -55,8 +55,8 @@
             pointer-events: none; z-index: 15;
         }
         #crosshair::before, #crosshair::after {
-            content: ''; position: absolute; background: rgba(255, 255, 255, 0.9);
-            box-shadow: 0 0 3px rgba(0,0,0,0.8);
+            content: ''; position: absolute; background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 0 3px rgba(0,0,0,0.85);
         }
         #crosshair::before { top: 10px; left: 0; width: 22px; height: 2px; }
         #crosshair::after { top: 0; left: 10px; width: 2px; height: 22px; }
@@ -80,6 +80,10 @@
     <div id="damage-flash" class="fixed inset-0 pointer-events-none z-20 opacity-0 transition-opacity duration-150"
          style="background: radial-gradient(circle, transparent 45%, rgba(220,38,38,0.65) 100%);"></div>
 
+    <!-- 수중 산소 오버레이 -->
+    <div id="water-overlay" class="fixed inset-0 pointer-events-none z-10 hidden"
+         style="background: rgba(14, 116, 144, 0.32);"></div>
+
     <!-- 타이틀 및 멀티플레이 접속 모달 -->
     <div id="start-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gradient-to-br from-slate-950/90 via-indigo-950/85 to-slate-900/90 backdrop-blur-md">
         <div class="mc-panel rounded-3xl max-w-lg w-full p-6 sm:p-8 text-center">
@@ -91,8 +95,8 @@
                 <span class="text-sky-400">게임으로 보는 물낭비</span>
             </h1>
             <p class="text-slate-300 text-xs sm:text-sm mb-5 leading-relaxed">
-                점프맵에서 <b>일반 물병</b>과 <b>황금 물병</b>을 모으세요!<br>
-                <b>물병을 아껴 쓸수록 더 강력한 무기·갑옷</b>을 얻고, 낭비가 적을수록 최종 순위에서 유리합니다.
+                5팀 전용 점프맵에서 <b>일반 물병</b>과 <b>황금 물병</b>을 모으고,<br>
+                광장의 <b>상점 주민</b>에게 <b>물병을 아껴 쓸수록 더 강력한 무기·갑옷</b>으로 교환하세요!
             </p>
 
             <div class="space-y-3 text-left mb-5">
@@ -115,7 +119,7 @@
             </div>
 
             <div id="net-status-banner" class="mb-4 px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-200 text-xs font-semibold">
-                🌐 공용 실시간 서버 준비 완료 (같은 방 코드 입력 시 자동 연결)
+                🌐 전 기기 공용 실시간 멀티 서버 준비 완료
             </div>
 
             <button id="btn-enter-game" type="button"
@@ -124,9 +128,9 @@
             </button>
 
             <div class="mt-4 grid grid-cols-2 gap-2 text-[11px] text-slate-300 bg-slate-900/60 p-3 rounded-2xl border border-slate-700/70 text-left">
-                <div>• <b>WASD</b> 이동 / <b>Space</b> 점프</div>
+                <div>• <b>WASD</b> 이동 / <b>Space</b> 점프·수영</div>
                 <div>• <b>Ctrl</b> 달리기 / <b>Shift</b> 숙이기</div>
-                <div>• <b>좌클릭</b> 공격 / <b>우클릭</b> 상호작용·활·물약</div>
+                <div>• <b>좌클릭</b> 공격 / <b>우클릭</b> 주민·버튼·활</div>
                 <div>• <b>Enter</b> 방패 / <b>Shift+Z</b> 채팅 / <b>F4</b> 시점</div>
             </div>
         </div>
@@ -134,33 +138,29 @@
 
     <!-- 인게임 상단 HUD -->
     <div id="hud-root" class="hidden fixed inset-0 pointer-events-none z-10">
-        <!-- 좌상단: 방 정보 / 접속자 / 팀 인원 -->
-        <div class="fixed top-3 left-3 flex flex-col gap-2 max-w-[290px]">
+        <!-- 좌상단: 방 정보 / 실시간 접속자 목록 / 5팀 인원 -->
+        <div class="fixed top-3 left-3 flex flex-col gap-2 max-w-[300px]">
             <div class="mc-panel rounded-2xl px-3.5 py-2.5 pointer-events-auto">
                 <div class="flex items-center justify-between gap-2 mb-1">
                     <span id="hud-room-badge" class="text-xs font-extrabold text-sky-300">방: room-1</span>
                     <span id="hud-online-count" class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold">
-                        접속 1명 · 연결됨
+                        접속 1명 · 연결 중
                     </span>
                 </div>
                 <div class="flex items-center justify-between text-xs text-slate-200">
                     <span id="hud-my-team" class="font-bold text-amber-300">소속: 대기 중 (중앙 버튼으로 배정)</span>
                 </div>
+                <!-- 실시간 접속 플레이어 명단 -->
+                <div id="hud-player-list" class="mt-1.5 flex flex-wrap gap-1 text-[10px] text-slate-200"></div>
                 <!-- 5팀 실시간 인원 (각 팀 최대 2명) -->
-                <div id="hud-team-roster" class="mt-2 grid grid-cols-5 gap-1 text-[10px] font-bold text-center">
-                    <div class="px-1 py-0.5 rounded bg-blue-500/25 border border-blue-400/40 text-blue-200">파랑 0/2</div>
-                    <div class="px-1 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/40 text-emerald-200">초록 0/2</div>
-                    <div class="px-1 py-0.5 rounded bg-amber-500/25 border border-amber-400/40 text-amber-200">노랑 0/2</div>
-                    <div class="px-1 py-0.5 rounded bg-purple-500/25 border border-purple-400/40 text-purple-200">보라 0/2</div>
-                    <div class="px-1 py-0.5 rounded bg-rose-500/25 border border-rose-400/40 text-rose-200">빨강 0/2</div>
-                </div>
+                <div id="hud-team-roster" class="mt-2 grid grid-cols-5 gap-1 text-[10px] font-bold text-center"></div>
             </div>
 
             <!-- 물병 보유 현황 -->
             <div class="mc-panel rounded-2xl px-3.5 py-2 flex items-center justify-between text-xs">
                 <div class="flex items-center gap-3">
-                    <span class="font-bold text-sky-300">💧 일반 물병: <b id="hud-normal-bottles" class="text-white text-sm">0</b></span>
-                    <span class="font-bold text-amber-300">✨ 황금 물병: <b id="hud-golden-bottles" class="text-white text-sm">0</b></span>
+                    <span class="font-bold text-sky-300">💧 일반: <b id="hud-normal-bottles" class="text-white text-sm">0</b></span>
+                    <span class="font-bold text-amber-300">✨ 황금: <b id="hud-golden-bottles" class="text-white text-sm">0</b></span>
                 </div>
                 <span class="text-[11px] text-slate-300">사용: <b id="hud-used-bottles" class="text-rose-300">0</b>병</span>
             </div>
@@ -178,7 +178,7 @@
                 </p>
             </div>
             <!-- 중앙 상호작용 프롬프트 -->
-            <div id="hud-interact-prompt" class="hidden px-4 py-1.5 rounded-full bg-amber-500/90 text-slate-950 font-black text-xs shadow-lg">
+            <div id="hud-interact-prompt" class="hidden px-4 py-1.5 rounded-full bg-amber-500/95 text-slate-950 font-black text-xs shadow-lg">
                 [우클릭] 상호작용하기
             </div>
         </div>
@@ -188,7 +188,7 @@
             <div class="mc-panel rounded-2xl px-3.5 py-2.5 text-[11px] text-slate-200 leading-relaxed">
                 <div class="font-bold text-sky-300 mb-0.5">⌨️ 단축키 안내</div>
                 <div><b>Shift + Z</b> : 채팅 열기/닫기</div>
-                <div><b>B</b> : 상점 열기 (상점 시간)</div>
+                <div><b>상점 주민 우클릭 / B</b> : 상점</div>
                 <div><b>F4</b> : 1인칭 / 3인칭 시점</div>
                 <div><b>Enter (꾹)</b> : 방패 방어</div>
                 <div><b>R</b> : 내 팀 구역 복귀</div>
@@ -239,7 +239,7 @@
         <div class="mc-panel rounded-3xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden">
             <div class="p-4 sm:p-5 border-b border-slate-700 flex items-center justify-between">
                 <div>
-                    <h2 class="text-lg sm:text-xl font-black text-amber-300">🏪 물낭비 전략 상점</h2>
+                    <h2 class="text-lg sm:text-xl font-black text-amber-300">🏪 상점 주민 · 물낭비 전략 교환소</h2>
                     <p class="text-xs text-slate-300 mt-0.5">
                         💡 <b>물병을 아껴 쓸수록(값이 쌀수록)</b> 더 강력한 무기와 단단한 갑옷을 얻을 수 있습니다!
                     </p>
@@ -282,11 +282,11 @@
         // 1. 핵심 게임 데이터 & 역전 밸런스 상점 카탈로그 (값이 쌀수록 더 강함, 최대 공격력 4)
         // =========================================================================
         const TEAMS = [
-            { id: 'blue',   name: '파랑팀', colorHex: '#3b82f6', colorInt: 0x3b82f6, angle: 0 },
-            { id: 'green',  name: '초록팀', colorHex: '#10b981', colorInt: 0x10b981, angle: (Math.PI * 2) / 5 },
-            { id: 'yellow', name: '노랑팀', colorHex: '#f59e0b', colorInt: 0xf59e0b, angle: (Math.PI * 4) / 5 },
-            { id: 'purple', name: '보라팀', colorHex: '#a855f7', colorInt: 0xa855f7, angle: (Math.PI * 6) / 5 },
-            { id: 'red',    name: '빨강팀', colorHex: '#ef4444', colorInt: 0xef4444, angle: (Math.PI * 8) / 5 }
+            { id: 'blue',   name: '파랑팀', theme: '빙하·수중', colorHex: '#3b82f6', colorInt: 0x3b82f6, blockLight: 0x93c5fd, angle: 0 },
+            { id: 'green',  name: '초록팀', theme: '고대 숲',   colorHex: '#10b981', colorInt: 0x10b981, blockLight: 0x6ee7b7, angle: (Math.PI * 2) / 5 },
+            { id: 'yellow', name: '노랑팀', theme: '사막 신전', colorHex: '#f59e0b', colorInt: 0xf59e0b, blockLight: 0xfde047, angle: (Math.PI * 4) / 5 },
+            { id: 'purple', name: '보라팀', theme: '자수정 동굴', colorHex: '#a855f7', colorInt: 0xa855f7, blockLight: 0xd8b4fe, angle: (Math.PI * 6) / 5 },
+            { id: 'red',    name: '빨강팀', theme: '화산 협곡', colorHex: '#ef4444', colorInt: 0xef4444, blockLight: 0xfca5a5, angle: (Math.PI * 8) / 5 }
         ];
 
         const SHOP_ITEMS = [
@@ -302,28 +302,28 @@
             { id: 'wood_sword',      name: '나무 검',         category: '무기', icon: '🗡️', costType: 'golden', cost: 3, damage: 1.5, desc: '공격력 1.5 (황금 물병 3개)' },
 
             // 갑옷 (값이 쌀수록 높은 방어력)
-            { id: 'netherite_helmet',     name: '네더라이트 투구',   category: '갑옷', slot: 'helmet',   icon: '🪖', costType: 'normal', cost: 1, defense: 4, tier: 'netherite', desc: '방어력 +4 (최고 방어 투구)' },
-            { id: 'netherite_chestplate', name: '네더라이트 흉갑',   category: '갑옷', slot: 'chest',    icon: '🦺', costType: 'normal', cost: 1, defense: 6, tier: 'netherite', desc: '방어력 +6 (최고 방어 흉갑)' },
-            { id: 'netherite_leggings',   name: '네더라이트 레깅스', category: '갑옷', slot: 'leggings', icon: '👖', costType: 'normal', cost: 1, defense: 5, tier: 'netherite', desc: '방어력 +5 (최고 방어 하의)' },
-            { id: 'netherite_boots',      name: '네더라이트 부츠',   category: '갑옷', slot: 'boots',    icon: '👢', costType: 'normal', cost: 1, defense: 4, tier: 'netherite', desc: '방어력 +4 (최고 방어 신발)' },
+            { id: 'netherite_helmet',     name: '네더라이트 투구',   category: '갑옷', slot: 'helmet',   icon: '🪖', costType: 'normal', cost: 1, defense: 4, desc: '방어력 +4 (최고 방어 투구)' },
+            { id: 'netherite_chestplate', name: '네더라이트 흉갑',   category: '갑옷', slot: 'chest',    icon: '🦺', costType: 'normal', cost: 1, defense: 6, desc: '방어력 +6 (최고 방어 흉갑)' },
+            { id: 'netherite_leggings',   name: '네더라이트 레깅스', category: '갑옷', slot: 'leggings', icon: '👖', costType: 'normal', cost: 1, defense: 5, desc: '방어력 +5 (최고 방어 하의)' },
+            { id: 'netherite_boots',      name: '네더라이트 부츠',   category: '갑옷', slot: 'boots',    icon: '👢', costType: 'normal', cost: 1, defense: 4, desc: '방어력 +4 (최고 방어 신발)' },
 
-            { id: 'iron_helmet',     name: '철 투구',   category: '갑옷', slot: 'helmet',   icon: '🪖', costType: 'normal', cost: 2, defense: 3, tier: 'iron', desc: '방어력 +3' },
-            { id: 'iron_chestplate', name: '철 흉갑',   category: '갑옷', slot: 'chest',    icon: '🦺', costType: 'normal', cost: 3, defense: 5, tier: 'iron', desc: '방어력 +5' },
-            { id: 'iron_leggings',   name: '철 레깅스', category: '갑옷', slot: 'leggings', icon: '👖', costType: 'normal', cost: 2, defense: 4, tier: 'iron', desc: '방어력 +4' },
-            { id: 'iron_boots',      name: '철 부츠',   category: '갑옷', slot: 'boots',    icon: '👢', costType: 'normal', cost: 2, defense: 3, tier: 'iron', desc: '방어력 +3' },
+            { id: 'iron_helmet',     name: '철 투구',   category: '갑옷', slot: 'helmet',   icon: '🪖', costType: 'normal', cost: 2, defense: 3, desc: '방어력 +3' },
+            { id: 'iron_chestplate', name: '철 흉갑',   category: '갑옷', slot: 'chest',    icon: '🦺', costType: 'normal', cost: 3, defense: 5, desc: '방어력 +5' },
+            { id: 'iron_leggings',   name: '철 레깅스', category: '갑옷', slot: 'leggings', icon: '👖', costType: 'normal', cost: 2, defense: 4, desc: '방어력 +4' },
+            { id: 'iron_boots',      name: '철 부츠',   category: '갑옷', slot: 'boots',    icon: '👢', costType: 'normal', cost: 2, defense: 3, desc: '방어력 +3' },
 
-            { id: 'diamond_helmet',     name: '다이아 투구',   category: '갑옷', slot: 'helmet',   icon: '🪖', costType: 'normal', cost: 3, defense: 2, tier: 'diamond', desc: '방어력 +2' },
-            { id: 'diamond_chestplate', name: '다이아 흉갑',   category: '갑옷', slot: 'chest',    icon: '🦺', costType: 'normal', cost: 4, defense: 4, tier: 'diamond', desc: '방어력 +4' },
-            { id: 'diamond_leggings',   name: '다이아 레깅스', category: '갑옷', slot: 'leggings', icon: '👖', costType: 'normal', cost: 4, defense: 3, tier: 'diamond', desc: '방어력 +3' },
-            { id: 'diamond_boots',      name: '다이아 부츠',   category: '갑옷', slot: 'boots',    icon: '👢', costType: 'normal', cost: 3, defense: 2, tier: 'diamond', desc: '방어력 +2' },
+            { id: 'diamond_helmet',     name: '다이아 투구',   category: '갑옷', slot: 'helmet',   icon: '🪖', costType: 'normal', cost: 3, defense: 2, desc: '방어력 +2' },
+            { id: 'diamond_chestplate', name: '다이아 흉갑',   category: '갑옷', slot: 'chest',    icon: '🦺', costType: 'normal', cost: 4, defense: 4, desc: '방어력 +4' },
+            { id: 'diamond_leggings',   name: '다이아 레깅스', category: '갑옷', slot: 'leggings', icon: '👖', costType: 'normal', cost: 4, defense: 3, desc: '방어력 +3' },
+            { id: 'diamond_boots',      name: '다이아 부츠',   category: '갑옷', slot: 'boots',    icon: '👢', costType: 'normal', cost: 3, defense: 2, desc: '방어력 +2' },
 
             // 소모품
             { id: 'heal_potion',   name: '치유 물약',   category: '소모품', icon: '🧪', costType: 'normal', cost: 1, desc: '우클릭 시 체력 +6 즉시 회복' },
-            { id: 'golden_apple',  name: '황금 사과',   category: '소모품', icon: '🍎', costType: 'golden', cost: 1, desc: '우클릭 시 체력 +10 회복 & 재생' }
+            { id: 'golden_apple',  name: '황금 사과',   category: '소모품', icon: '🍎', costType: 'golden', cost: 1, desc: '우클릭 시 체력 +10 회복' }
         ];
 
         // =========================================================================
-        // 2. 유틸리티 & 사운드 합성 (Web Audio API)
+        // 2. 유틸리티 & Web Audio 사운드
         // =========================================================================
         let audioCtx = null;
         function playTone(freq, type = 'sine', duration = 0.12, gainVal = 0.12) {
@@ -393,13 +393,14 @@
             vx: 0, vy: 0, vz: 0,
             yaw: 0, pitch: 0,
             onGround: true,
+            inWater: false,
+            onLadder: false,
             hp: 20, maxHp: 20,
             alive: true,
             sneaking: false,
             sprinting: false,
             shieldBlocking: false,
             swingTimer: 0,
-            hurtTimer: 0,
             normalBottles: 0,
             goldenBottles: 0,
             usedBottles: 0,
@@ -418,8 +419,13 @@
         const remotePlayers = new Map();
         const activeArrows = [];
         const worldColliders = [];
+        const waterZones = [];
+        const ladderZones = [];
+        const movingHazards = [];
         const bottlePickups = [];
         let centralDispenserMesh = null;
+        let shopVillagerMesh = null;
+        const VILLAGER_POS = { x: 4.2, y: 0, z: -3.2 };
 
         // =========================================================================
         // 4. 전 기기 공용 실시간 멀티플레이 브리지 (MQTT WSS 이중 브로커 + BroadcastChannel + PeerJS)
@@ -432,7 +438,7 @@
                 this.peer = null;
                 this.peerConns = new Map();
                 this.seenEvents = new Set();
-                this.connectedMode = '로컬';
+                this.connectedMode = '연결 중...';
                 this.lastSyncSent = 0;
             }
 
@@ -440,13 +446,13 @@
                 this.room = (roomCode || 'room-1').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'room-1';
                 this.cleanup();
 
-                // 1) 동일 브라우저 탭/창 고속 동기화 (BroadcastChannel)
+                // 1) 동일 기기/브라우저 고속 동기화 (BroadcastChannel)
                 try {
                     this.bc = new BroadcastChannel('water_waste_mc_' + this.room);
                     this.bc.onmessage = (ev) => this.handleIncomingPacket(ev.data);
                 } catch (e) {}
 
-                // 2) 전 세계 공용 WebSocket(MQTT over WSS) 이중 릴레이 서버 (방화벽/기기 무관 연결)
+                // 2) 전 세계 공용 WebSocket(MQTT over WSS) 다중 릴레이 서버
                 const brokers = [
                     'wss://broker.emqx.io:8084/mqtt',
                     'wss://broker.hivemq.com:8884/mqtt'
@@ -456,6 +462,18 @@
                 // 3) PeerJS P2P 보조 연결
                 this.initPeerFallback();
 
+                // 입장 직후 0.35초 간격 6회 연속 좌표·외형 브로드캐스트 (초기 누락 방지)
+                let burstCount = 0;
+                const burstTimer = setInterval(() => {
+                    if (!gameState.started || burstCount >= 6) {
+                        clearInterval(burstTimer);
+                        return;
+                    }
+                    burstCount++;
+                    this.sendPacket({ kind: 'sync-req', senderId: player.id });
+                    this.broadcastState(true);
+                }, 350);
+
                 // 주기적 생존 신호 및 상태 동기화
                 this.heartbeatTimer = setInterval(() => {
                     if (!gameState.started) return;
@@ -463,23 +481,17 @@
                     if (gameState.phase !== 'lobby') {
                         this.broadcastPhaseSnapshot();
                     }
-                }, 1200);
-
-                setTimeout(() => {
-                    this.sendPacket({ kind: 'sync-req', senderId: player.id });
-                    this.broadcastState(true);
-                }, 300);
+                }, 1000);
             }
 
             connectMqttBroker(url) {
                 try {
                     const ws = new WebSocket(url, 'mqtt');
                     ws.binaryType = 'arraybuffer';
-                    const topic = `wwmc/v3/room/${this.room}`;
-                    const clientId = `ww_${player.id}_${Math.floor(Math.random() * 9999)}`;
+                    const topic = `wwmc/v4/room/${this.room}`;
+                    const clientId = `ww_${player.id}_${Math.floor(Math.random() * 99999)}`;
 
                     ws.onopen = () => {
-                        // MQTT 3.1.1 CONNECT 패킷 전송
                         ws.send(this.encodeMqttConnect(clientId));
                     };
 
@@ -488,14 +500,12 @@
                         if (buf.length < 2) return;
                         const packetType = buf[0] >> 4;
                         if (packetType === 2) {
-                            // CONNACK 수신 -> 토픽 구독
                             this.connectedMode = '공용 서버 연결됨';
                             updateOnlineBadge();
                             ws.send(this.encodeMqttSubscribe(topic, 1));
                             this.sendPacket({ kind: 'sync-req', senderId: player.id });
                             this.broadcastState(true);
                         } else if (packetType === 3) {
-                            // PUBLISH 수신
                             const payloadStr = this.decodeMqttPublish(buf);
                             if (payloadStr) {
                                 try {
@@ -509,7 +519,7 @@
                     ws.onclose = () => {
                         this.mqttSockets = this.mqttSockets.filter(s => s.ws !== ws);
                         if (gameState.started) {
-                            setTimeout(() => this.connectMqttBroker(url), 3500);
+                            setTimeout(() => this.connectMqttBroker(url), 3000);
                         }
                     };
 
@@ -566,7 +576,7 @@
 
             initPeerFallback() {
                 if (typeof Peer === 'undefined') return;
-                const hostId = `wwmc_host_${this.room}`;
+                const hostId = `wwmc_v4_host_${this.room}`;
                 try {
                     const p = new Peer(hostId, {
                         config: {
@@ -581,7 +591,6 @@
                         p.on('connection', (conn) => this.setupPeerConn(conn, true));
                     });
                     p.on('error', () => {
-                        // 이미 방장이 있으면 클라이언트 피어로 접속
                         try {
                             const clientPeer = new Peer({
                                 config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
@@ -636,7 +645,7 @@
 
             broadcastState(force = false) {
                 const now = performance.now();
-                if (!force && now - this.lastSyncSent < 40) return;
+                if (!force && now - this.lastSyncSent < 38) return;
                 this.lastSyncSent = now;
 
                 const held = player.hotbar[player.selectedSlot];
@@ -738,25 +747,66 @@
         const netBridge = new UniversalMultiplayerBridge();
 
         // =========================================================================
-        // 5. Three.js 3D 씬 및 월드 건설 (중앙 광장 + 5팀 점프맵 + 정글 결투장)
+        // 5. Three.js 3D 씬 및 월드 건설 (중앙 광장 + 상점 주민 + 5팀 테마 점프맵 + 정글 결투장)
         // =========================================================================
         const canvas = document.getElementById('game-canvas');
         const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.shadowMap.enabled = true;
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x7dd3fc);
-        scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0085);
+        scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0075);
 
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 320);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 350);
+        scene.add(camera);
 
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.85);
+        // 1인칭 손 & 무기 뷰모델 (카메라 자식 오브젝트)
+        const firstPersonHandGroup = new THREE.Group();
+        const fpArm = new THREE.Mesh(
+            new THREE.BoxGeometry(0.16, 0.45, 0.16),
+            new THREE.MeshLambertMaterial({ color: 0xfdba74 })
+        );
+        fpArm.position.set(0.38, -0.34, -0.52);
+        fpArm.rotation.set(0.55, -0.25, 0.15);
+
+        const fpWeapon = new THREE.Mesh(
+            new THREE.BoxGeometry(0.06, 0.52, 0.06),
+            new THREE.MeshLambertMaterial({ color: 0x3f3f46 })
+        );
+        fpWeapon.position.set(0.38, -0.18, -0.72);
+        fpWeapon.rotation.set(-0.35, 0.2, -0.1);
+        fpWeapon.visible = false;
+
+        firstPersonHandGroup.add(fpArm, fpWeapon);
+        camera.add(firstPersonHandGroup);
+
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.9);
         scene.add(hemiLight);
         const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.85);
-        dirLight.position.set(35, 65, 25);
+        dirLight.position.set(35, 70, 25);
         scene.add(dirLight);
+
+        function createNameTagSprite(text, textColor = '#ffffff') {
+            const c = document.createElement('canvas');
+            c.width = 320; c.height = 64;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+            ctx.beginPath();
+            ctx.roundRect(10, 8, 300, 48, 14);
+            ctx.fill();
+            ctx.font = 'bold 23px "Noto Sans KR", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = textColor;
+            ctx.fillText(text, 160, 33);
+            const tex = new THREE.CanvasTexture(c);
+            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+            const sprite = new THREE.Sprite(mat);
+            sprite.scale.set(2.2, 0.46, 1);
+            sprite.frustumCulled = false;
+            return sprite;
+        }
 
         function addBoxBlock(x, y, z, w, h, d, colorHex, isSolid = true, opacity = 1) {
             const geo = new THREE.BoxGeometry(w, h, d);
@@ -778,10 +828,28 @@
             return mesh;
         }
 
+        function addWaterZone(x, y, z, w, h, d) {
+            addBoxBlock(x, y, z, w, h, d, 0x0ea5e9, false, 0.52);
+            waterZones.push({
+                minX: x - w / 2, maxX: x + w / 2,
+                minY: y - h / 2, maxY: y + h / 2,
+                minZ: z - d / 2, maxZ: z + d / 2
+            });
+        }
+
+        function addLadderZone(x, y, z, w, h, d) {
+            addBoxBlock(x, y, z, w, h, d, 0xb45309, false, 1);
+            ladderZones.push({
+                minX: x - w / 2 - 0.3, maxX: x + w / 2 + 0.3,
+                minY: y - h / 2, maxY: y + h / 2 + 0.3,
+                minZ: z - d / 2 - 0.3, maxZ: z + d / 2 + 0.3
+            });
+        }
+
         function spawnBottlePickup(x, y, z, isGolden = false) {
             const group = new THREE.Group();
             const body = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.18, 0.22, 0.45, 10),
+                new THREE.CylinderGeometry(0.18, 0.22, 0.46, 10),
                 new THREE.MeshLambertMaterial({ color: isGolden ? 0xfacc15 : 0x38bdf8 })
             );
             const cap = new THREE.Mesh(
@@ -795,10 +863,58 @@
             bottlePickups.push({ mesh: group, x, y, z, isGolden, collected: false });
         }
 
+        function buildShopVillager() {
+            const vGroup = new THREE.Group();
+            // 주민 로브 (갈색 가운)
+            const robe = new THREE.Mesh(
+                new THREE.BoxGeometry(0.62, 1.15, 0.42),
+                new THREE.MeshLambertMaterial({ color: 0x78350f })
+            );
+            robe.position.y = 0.58;
+
+            // 팔짱 낀 팔
+            const arms = new THREE.Mesh(
+                new THREE.BoxGeometry(0.82, 0.28, 0.34),
+                new THREE.MeshLambertMaterial({ color: 0x92400e })
+            );
+            arms.position.set(0, 0.88, 0.12);
+
+            // 주민 큰 머리 + 긴 코 + 초록 눈
+            const head = new THREE.Mesh(
+                new THREE.BoxGeometry(0.52, 0.62, 0.52),
+                new THREE.MeshLambertMaterial({ color: 0xd97706 })
+            );
+            head.position.y = 1.46;
+
+            const nose = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 0.24, 0.18),
+                new THREE.MeshLambertMaterial({ color: 0xb45309 })
+            );
+            nose.position.set(0, 1.35, 0.32);
+
+            const hat = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.45, 0.48, 0.12, 12),
+                new THREE.MeshLambertMaterial({ color: 0xfacc15 })
+            );
+            hat.position.y = 1.8;
+
+            const tag = createNameTagSprite('🏪 상점 주민 (우클릭)', '#fde047');
+            tag.position.y = 2.35;
+
+            vGroup.add(robe, arms, head, nose, hat, tag);
+            vGroup.position.set(VILLAGER_POS.x, VILLAGER_POS.y, VILLAGER_POS.z);
+            vGroup.lookAt(0, 0, 0);
+            scene.add(vGroup);
+            shopVillagerMesh = vGroup;
+        }
+
         function buildWorld() {
-            // 1) 중앙 광장 (금블록 안전 플랫폼)
-            addBoxBlock(0, -0.5, 0, 12, 1, 12, 0xfacc15, true);
-            addBoxBlock(0, -0.48, 0, 7, 1.02, 7, 0xfef08a, false);
+            // 1) 중앙 광장 (금블록 + 석영 테두리 + 5방향 안내 띠)
+            addBoxBlock(0, -0.5, 0, 14, 1, 14, 0xe2e8f0, true);
+            addBoxBlock(0, -0.48, 0, 9, 1.02, 9, 0xfacc15, false);
+
+            // 상점 주민 NPC 배치
+            buildShopVillager();
 
             // 중앙 팀 배정 발사기 (Dispenser)
             const dispGroup = new THREE.Group();
@@ -811,61 +927,105 @@
                 new THREE.MeshLambertMaterial({ color: 0xfacc15 })
             );
             dispBtn.position.set(0, 0.15, 0.72);
-            dispGroup.add(dispBox, dispBtn);
+            const dispTag = createNameTagSprite('🎲 팀 배정 발사기 (우클릭)', '#38bdf8');
+            dispTag.position.y = 1.45;
+            dispGroup.add(dispBox, dispBtn, dispTag);
             dispGroup.position.set(0, 0.65, 0);
             scene.add(dispGroup);
             centralDispenserMesh = dispGroup;
 
-            // 2) 5개 팀 전용 점프맵 레인 (방사형 5방향)
+            // 2) 5개 팀 전용 고퀄리티 점프맵 레인 (방사형 5방향 + 테마 구조물 + 수영장 + 사다리 + 비밀 황금물병)
             TEAMS.forEach((team, tIdx) => {
                 const dirX = Math.sin(team.angle);
                 const dirZ = Math.cos(team.angle);
                 const perpX = Math.cos(team.angle);
                 const perpZ = -Math.sin(team.angle);
 
-                // 팀 시작 발판 (반경 10m 지점)
-                const baseDist = 10;
-                addBoxBlock(dirX * baseDist, -0.5, dirZ * baseDist, 5.5, 1, 5.5, team.colorInt, true);
+                // 팀 색깔 안내 다리 (광장 외곽 -> 팀 점프맵 입구)
+                for (let b = 1; b <= 3; b++) {
+                    const bd = 6.5 + b * 1.4;
+                    addBoxBlock(dirX * bd, -0.5, dirZ * bd, 2.4, 1, 2.4, team.colorInt, true);
+                }
 
-                // 점프맵 발판 12단계 + 물병 배치
-                for (let step = 1; step <= 12; step++) {
-                    const dist = baseDist + 4 + step * 3.3;
-                    const height = step * 0.75;
-                    const sideOffset = Math.sin(step * 1.4 + tIdx) * 1.8;
+                // 팀 시작 발판 (반경 12m 지점) + 팀 깃발 아치
+                const baseDist = 12.5;
+                addBoxBlock(dirX * baseDist, -0.5, dirZ * baseDist, 6.2, 1, 6.2, team.colorInt, true);
+                addBoxBlock(dirX * baseDist + perpX * 2.6, 2.0, dirZ * baseDist + perpZ * 2.6, 0.5, 4.5, 0.5, team.blockLight, true);
+                addBoxBlock(dirX * baseDist - perpX * 2.6, 2.0, dirZ * baseDist - perpZ * 2.6, 0.5, 4.5, 0.5, team.blockLight, true);
+                addBoxBlock(dirX * baseDist, 4.3, dirZ * baseDist, 5.8, 0.5, 0.6, team.colorInt, true);
+
+                // 점프맵 16단계 코스
+                for (let step = 1; step <= 16; step++) {
+                    const dist = baseDist + 4.5 + step * 3.25;
+                    const height = step * 0.72;
+                    const sideOffset = Math.sin(step * 1.35 + tIdx) * 2.1;
                     const bx = dirX * dist + perpX * sideOffset;
                     const bz = dirZ * dist + perpZ * sideOffset;
 
                     const isCheckpoint = step % 4 === 0;
-                    addBoxBlock(bx, height - 0.5, bz, isCheckpoint ? 3.4 : 2.3, 0.8, isCheckpoint ? 3.4 : 2.3,
-                                isCheckpoint ? 0xffffff : team.colorInt, true);
+                    const blockW = isCheckpoint ? 3.8 : 2.35;
+                    const blockD = isCheckpoint ? 3.8 : 2.35;
+                    const blockCol = isCheckpoint ? 0xffffff : (step % 2 === 0 ? team.colorInt : team.blockLight);
+
+                    addBoxBlock(bx, height - 0.5, bz, blockW, 0.85, blockD, blockCol, true);
+
+                    // 4단계마다 사다리 보너스 기둥
+                    if (step === 4 || step === 12) {
+                        const lx = bx + perpX * 1.6;
+                        const lz = bz + perpZ * 1.6;
+                        addBoxBlock(lx, height + 1.2, lz, 0.5, 2.6, 0.5, 0x78350f, true);
+                        addLadderZone(lx - perpX * 0.35, height + 1.2, lz - perpZ * 0.35, 0.5, 2.6, 0.5);
+                        spawnBottlePickup(lx, height + 2.8, lz, false);
+                    }
+
+                    // 8단계 수중 물길 구간
+                    if (step === 8) {
+                        addWaterZone(bx, height + 0.6, bz, 3.6, 1.4, 3.6);
+                    }
 
                     // 일반 물병 및 황금 물병 배치
                     if (step % 2 === 1) {
                         spawnBottlePickup(bx, height + 0.55, bz, false);
                     }
-                    if (step === 6 || step === 12) {
-                        spawnBottlePickup(bx, height + 0.75, bz, true);
+                    if (step === 8 || step === 16) {
+                        spawnBottlePickup(bx, height + 0.85, bz, true);
+                    }
+
+                    // 10단계 비밀 옆길 황금 물병 발판
+                    if (step === 10) {
+                        const sx = bx + perpX * 4.2;
+                        const sz = bz + perpZ * 4.2;
+                        addBoxBlock(sx, height - 0.2, sz, 2.0, 0.7, 2.0, 0xfacc15, true);
+                        spawnBottlePickup(sx, height + 0.75, sz, true);
                     }
                 }
             });
 
-            // 3) 정글 PvP 결투장 (x = 0, z = -120 위치에 독립 아레나)
-            const arenaZ = -120;
-            addBoxBlock(0, -0.5, arenaZ, 44, 1, 44, 0x15803d, true);
-            // 결투장 외곽 벽
-            addBoxBlock(0, 3, arenaZ - 22.5, 46, 7, 1, 0x14532d, true);
-            addBoxBlock(0, 3, arenaZ + 22.5, 46, 7, 1, 0x14532d, true);
-            addBoxBlock(-22.5, 3, arenaZ, 1, 7, 46, 0x14532d, true);
-            addBoxBlock(22.5, 3, arenaZ, 1, 7, 46, 0x14532d, true);
+            // 3) 정글 PvP 결투장 (x = 0, z = -125 위치에 입체 고대 신전 아레나)
+            const arenaZ = -125;
+            addBoxBlock(0, -0.5, arenaZ, 48, 1, 48, 0x15803d, true);
+            addBoxBlock(0, -0.45, arenaZ, 18, 1.02, 18, 0x65a30d, false);
 
-            // 정글 엄폐물 & 나무 기둥
-            const pillars = [
-                [-9, arenaZ - 9], [9, arenaZ - 9], [-9, arenaZ + 9], [9, arenaZ + 9],
-                [0, arenaZ], [-14, arenaZ], [14, arenaZ], [0, arenaZ - 14], [0, arenaZ + 14]
+            // 결투장 외곽 정글 성벽
+            addBoxBlock(0, 3.5, arenaZ - 24.5, 50, 8, 1.2, 0x14532d, true);
+            addBoxBlock(0, 3.5, arenaZ + 24.5, 50, 8, 1.2, 0x14532d, true);
+            addBoxBlock(-24.5, 3.5, arenaZ, 1.2, 8, 50, 0x14532d, true);
+            addBoxBlock(24.5, 3.5, arenaZ, 1.2, 8, 50, 0x14532d, true);
+
+            // 중앙 고대 제단 2층 구조물 + 계단식 발판
+            addBoxBlock(0, 1.0, arenaZ, 8, 2.0, 8, 0x78716c, true);
+            addBoxBlock(0, 2.3, arenaZ, 4.5, 0.8, 4.5, 0xa8a29e, true);
+            addBoxBlock(5.2, 0.4, arenaZ, 2.4, 0.8, 3.0, 0x78716c, true);
+            addBoxBlock(-5.2, 0.4, arenaZ, 2.4, 0.8, 3.0, 0x78716c, true);
+
+            // 정글 거대 나무 & 엄폐물
+            const trees = [
+                [-11, arenaZ - 11], [11, arenaZ - 11], [-11, arenaZ + 11], [11, arenaZ + 11],
+                [-16, arenaZ], [16, arenaZ], [0, arenaZ - 16], [0, arenaZ + 16]
             ];
-            pillars.forEach(([px, pz], idx) => {
-                addBoxBlock(px, 1.5, pz, 2.2, 3.2, 2.2, idx === 4 ? 0xa16207 : 0x713f12, true);
-                addBoxBlock(px, 3.8, pz, 4.4, 1.8, 4.4, 0x166534, false);
+            trees.forEach(([px, pz]) => {
+                addBoxBlock(px, 2.2, pz, 1.8, 4.5, 1.8, 0x713f12, true);
+                addBoxBlock(px, 5.2, pz, 5.2, 2.2, 5.2, 0x166534, false);
             });
         }
         buildWorld();
@@ -873,27 +1033,6 @@
         // =========================================================================
         // 6. 3D 캐릭터 & 착용 갑옷 렌더링
         // =========================================================================
-        function createNameTagSprite(text, teamColor = '#ffffff') {
-            const c = document.createElement('canvas');
-            c.width = 256; c.height = 64;
-            const ctx = c.getContext('2d');
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-            ctx.beginPath();
-            ctx.roundRect(12, 10, 232, 44, 14);
-            ctx.fill();
-            ctx.font = 'bold 24px "Noto Sans KR", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillStyle = teamColor;
-            ctx.fillText(text, 128, 33);
-            const tex = new THREE.CanvasTexture(c);
-            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-            const sprite = new THREE.Sprite(mat);
-            sprite.scale.set(1.9, 0.48, 1);
-            sprite.frustumCulled = false;
-            return sprite;
-        }
-
         function createPlayerAvatar(nickname, teamId) {
             const teamObj = TEAMS.find(t => t.id === teamId);
             const shirtColor = teamObj ? teamObj.colorInt : 0x06b6d4;
@@ -935,7 +1074,7 @@
             );
             rightLeg.position.set(0.14, 0.36, 0);
 
-            // 갑옷 파츠 오버레이
+            // 갑옷 오버레이
             const helmetMesh = new THREE.Mesh(
                 new THREE.BoxGeometry(0.56, 0.26, 0.56),
                 new THREE.MeshLambertMaterial({ color: 0x334155 })
@@ -964,7 +1103,7 @@
             bootsMesh.position.y = 0.11;
             bootsMesh.visible = false;
 
-            // 손에 든 무기 표시
+            // 무기
             const weaponMesh = new THREE.Mesh(
                 new THREE.BoxGeometry(0.1, 0.65, 0.1),
                 new THREE.MeshLambertMaterial({ color: 0x94a3b8 })
@@ -1028,7 +1167,6 @@
             }
         }
 
-        // 로컬 3인칭 아바타
         const localAvatar = createPlayerAvatar('나', null);
         localAvatar.root.visible = false;
 
@@ -1107,9 +1245,10 @@
             const chosen = available[Math.floor(Math.random() * available.length)];
             player.teamId = chosen.id;
             playTone(587.33, 'triangle', 0.18, 0.18);
-            showToast(`🎉 [${chosen.name}]에 배정되었습니다! (최대 2인 1팀)`);
+            showToast(`🎉 [${chosen.name} · ${chosen.theme}]에 배정되었습니다!`);
             appendChatMessage('시스템', `${player.nickname}님이 [${chosen.name}]에 합류했습니다!`, chosen.colorHex);
             updatePlayerHUD();
+            updateOnlineBadge();
             updateTeamRosterHUD();
             netBridge.sendEvent('chat', { text: `${player.nickname}님이 [${chosen.name}]에 배정되었습니다!` });
             netBridge.broadcastState(true);
@@ -1118,13 +1257,13 @@
 
         function teleportToTeamLane() {
             if (!player.teamId) {
-                player.x = 0; player.y = 1.65; player.z = 2.2;
+                player.x = 0; player.y = 1.65; player.z = 2.4;
                 player.vx = player.vy = player.vz = 0;
                 return;
             }
             const tObj = TEAMS.find(t => t.id === player.teamId);
             if (!tObj) return;
-            const dist = 10;
+            const dist = 12.5;
             player.x = Math.sin(tObj.angle) * dist;
             player.z = Math.cos(tObj.angle) * dist;
             player.y = 1.65;
@@ -1134,8 +1273,8 @@
         function teleportToJungleArena() {
             const idx = TEAMS.findIndex(t => t.id === player.teamId);
             const angle = idx >= 0 ? (idx * Math.PI * 2) / 5 : Math.random() * Math.PI * 2;
-            player.x = Math.sin(angle) * 14;
-            player.z = -120 + Math.cos(angle) * 14;
+            player.x = Math.sin(angle) * 16;
+            player.z = -125 + Math.cos(angle) * 16;
             player.y = 1.65;
             player.vx = player.vy = player.vz = 0;
             player.hp = player.maxHp;
@@ -1152,12 +1291,12 @@
                 gameState.dispenserHidden = true;
                 if (centralDispenserMesh) centralDispenserMesh.visible = false;
                 teleportToTeamLane();
-                showToast('🏃 1단계: 점프맵 시작! 물병을 최대한 아껴 모으세요!');
+                showToast('🏃 1단계: 팀 점프맵 시작! 물병을 최대한 아껴 모으세요!');
             } else if (nextPhase === 'shop') {
                 gameState.timeLeft = customSeconds || 45;
-                player.x = 0; player.y = 1.65; player.z = 2.0;
+                player.x = 2.2; player.y = 1.65; player.z = -1.5;
                 player.vx = player.vy = player.vz = 0;
-                showToast('🏪 2단계: 상점 정비 시간! (B키를 눌러 장비 구매)');
+                showToast('🏪 2단계: 상점 정비 시간! 상점 주민을 우클릭하거나 B키를 누르세요!');
                 openShopModal();
             } else if (nextPhase === 'pvp') {
                 closeAllModals();
@@ -1168,7 +1307,7 @@
                 gameState.timeLeft = 0;
                 gameState.dispenserHidden = false;
                 if (centralDispenserMesh) centralDispenserMesh.visible = true;
-                player.x = 0; player.y = 1.65; player.z = 2.0;
+                player.x = 0; player.y = 1.65; player.z = 2.4;
                 player.hp = 20; player.alive = true;
             }
             updatePhaseHUD();
@@ -1176,7 +1315,6 @@
         }
 
         function finishPvPAndShowRankings() {
-            // 팀별 생존 인원 및 총 물병 사용량 집계
             const teamStats = new Map();
             const registerMember = (nickname, teamId, alive, usedBottles) => {
                 const key = teamId || ('solo_' + nickname);
@@ -1211,7 +1349,7 @@
 
             const sorted = Array.from(teamStats.values()).sort((a, b) => {
                 if (b.aliveCount !== a.aliveCount) return b.aliveCount - a.aliveCount;
-                return a.totalUsedBottles - b.totalUsedBottles; // 물병 사용이 적을수록 상위
+                return a.totalUsedBottles - b.totalUsedBottles;
             });
 
             gameState.rankings = sorted;
@@ -1269,11 +1407,10 @@
             const held = player.hotbar[player.selectedSlot];
             const dmg = held && held.damage ? held.damage : 1.0;
 
-            // 전방 3.6m 이내 타 플레이어 판정
             const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
             remotePlayers.forEach(entry => {
                 if (entry.data.alive === false) return;
-                if (player.teamId && entry.data.teamId === player.teamId) return; // 아군 보호
+                if (player.teamId && entry.data.teamId === player.teamId) return;
                 const dx = entry.targetX - player.x;
                 const dy = (entry.targetY - player.y);
                 const dz = entry.targetZ - player.z;
@@ -1297,7 +1434,17 @@
         function performSecondaryInteract() {
             if (!gameState.started || isAnyModalOpen()) return;
 
-            // 1) 중앙 발사기 버튼 근처면 팀 배정
+            // 1) 상점 주민 근처 우클릭 시 상점 오픈
+            if (Math.hypot(player.x - VILLAGER_POS.x, player.z - VILLAGER_POS.z) < 3.6) {
+                if (gameState.phase === 'shop' || gameState.phase === 'lobby' || player.devMode) {
+                    openShopModal();
+                } else {
+                    showToast('🏪 상점 주민: "상점 정비 시간에 다시 찾아와 주세요!"');
+                }
+                return;
+            }
+
+            // 2) 중앙 발사기 버튼 근처면 팀 배정
             if (!gameState.dispenserHidden && Math.hypot(player.x, player.z) < 3.4) {
                 assignRandomTeam();
                 return;
@@ -1306,7 +1453,7 @@
             const held = player.hotbar[player.selectedSlot];
             if (!held) return;
 
-            // 2) 활 발사
+            // 3) 활 발사
             if (held.id === 'bow') {
                 const dir = new THREE.Vector3(
                     -Math.sin(player.yaw) * Math.cos(player.pitch),
@@ -1324,7 +1471,7 @@
                 return;
             }
 
-            // 3) 회복 소모품 사용
+            // 4) 회복 소모품 사용
             if (held.id === 'heal_potion' || held.id === 'golden_apple') {
                 const healAmt = held.id === 'golden_apple' ? 10 : 6;
                 player.hp = Math.min(player.maxHp, player.hp + healAmt);
@@ -1425,6 +1572,20 @@
             }, 0);
         }
 
+        function updateFirstPersonHandVisual() {
+            const held = player.hotbar[player.selectedSlot];
+            fpWeapon.visible = !!held && !player.thirdPerson;
+            fpArm.visible = !player.thirdPerson;
+            if (held) {
+                fpWeapon.material.color.setHex(
+                    held.id.startsWith('netherite') ? 0x27272a :
+                    held.id.startsWith('diamond') ? 0x22d3ee :
+                    held.id === 'bow' ? 0x92400e :
+                    held.id === 'golden_apple' ? 0xfacc15 : 0xe2e8f0
+                );
+            }
+        }
+
         function renderHotbar() {
             const container = document.getElementById('hotbar-container');
             container.innerHTML = '';
@@ -1439,10 +1600,12 @@
                 slotEl.onclick = () => {
                     player.selectedSlot = i;
                     renderHotbar();
+                    updateFirstPersonHandVisual();
                     netBridge.broadcastState(true);
                 };
                 container.appendChild(slotEl);
             }
+            updateFirstPersonHandVisual();
         }
 
         function updatePlayerHUD() {
@@ -1458,7 +1621,7 @@
                 teamEl.textContent = '소속: 🛠️ 개발자 (무소속 관리자)';
                 teamEl.style.color = '#34d399';
             } else if (tObj) {
-                teamEl.textContent = `소속: ${tObj.name} (2인 1팀)`;
+                teamEl.textContent = `소속: ${tObj.name} (${tObj.theme})`;
                 teamEl.style.color = tObj.colorHex;
             } else {
                 teamEl.textContent = '소속: 대기 중 (중앙 발사기 우클릭)';
@@ -1480,6 +1643,17 @@
             const total = 1 + remotePlayers.size;
             const badge = document.getElementById('hud-online-count');
             if (badge) badge.textContent = `접속 ${total}명 · ${netBridge.connectedMode}`;
+
+            const listEl = document.getElementById('hud-player-list');
+            if (!listEl) return;
+            const items = [];
+            const myTeam = TEAMS.find(t => t.id === player.teamId);
+            items.push(`<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600" style="color:${myTeam ? myTeam.colorHex : '#38bdf8'}">● ${escapeHtml(player.nickname)}(나)</span>`);
+            remotePlayers.forEach(entry => {
+                const rt = TEAMS.find(t => t.id === entry.data.teamId);
+                items.push(`<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600" style="color:${rt ? rt.colorHex : '#e2e8f0'}">● ${escapeHtml(entry.data.nickname || '플레이어')}</span>`);
+            });
+            listEl.innerHTML = items.join('');
         }
 
         function updateTeamRosterHUD() {
@@ -1491,6 +1665,7 @@
                     ${t.name.replace('팀', '')} ${counts[t.id]}/2
                 </div>
             `).join('');
+            updateOnlineBadge();
         }
 
         function updatePhaseHUD() {
@@ -1498,13 +1673,13 @@
             const guide = document.getElementById('hud-guide-text');
             if (gameState.phase === 'lobby') {
                 label.textContent = '🏛️ 중앙 광장 · 팀 배정 대기';
-                guide.textContent = '중앙 발사기 버튼(우클릭)으로 2인 1팀을 배정받으세요! (개발자: /start)';
+                guide.textContent = '중앙 발사기(우클릭)로 팀 배정, 상점 주민(우클릭)으로 장비 확인!';
             } else if (gameState.phase === 'parkour') {
                 label.textContent = '🏃 1단계 · 팀 점프맵 물병 수집';
-                guide.textContent = '발판을 밟고 올라가 물병을 모으세요! 물병을 아낄수록 강한 장비를 얻습니다.';
+                guide.textContent = '발판·사다리·물길을 돌파해 물병을 모으세요! 아낄수록 강한 장비를 얻습니다.';
             } else if (gameState.phase === 'shop') {
-                label.textContent = '🏪 2단계 · 전략 상점 정비';
-                guide.textContent = '[B] 키를 눌러 모은 물병으로 무기와 갑옷을 구매하세요!';
+                label.textContent = '🏪 2단계 · 상점 주민 정비 시간';
+                guide.textContent = '상점 주민 우클릭 또는 [B]키를 눌러 물병으로 무기와 갑옷을 구매하세요!';
             } else if (gameState.phase === 'pvp') {
                 label.textContent = '⚔️ 3단계 · 정글 결투장 PvP';
                 guide.textContent = '상대 팀을 모두 물리치세요! (좌클릭 공격 / 우클릭 활·물약 / Enter 방패)';
@@ -1634,7 +1809,6 @@
 
             if (!raw) return;
 
-            // 비밀 개발자 인증 코드 (7561 또는 /dev)
             if (raw === '7561' || raw === '/dev' || raw === '/개발자') {
                 player.devMode = true;
                 player.normalBottles = 99;
@@ -1646,7 +1820,6 @@
                 return;
             }
 
-            // 개발자 라운드 제어 명령어
             if (player.devMode) {
                 const cmd = raw.toLowerCase();
                 if (cmd === '/start' || cmd === '시작' || cmd === '/점프') {
@@ -1687,7 +1860,6 @@
             netBridge.sendEvent('chat', { text: raw });
         }
 
-        // 재접속 시 팀/물병/라운드 유지 저장소
         function savePersistentSession() {
             try {
                 const key = `wwmc_save_${gameState.roomCode}_${player.nickname}`;
@@ -1731,7 +1903,6 @@
                 e.preventDefault();
             }
 
-            // Shift + Z 채팅 열기/닫기
             if (e.shiftKey && e.code === 'KeyZ') {
                 e.preventDefault();
                 if (!gameState.started) return;
@@ -1747,7 +1918,6 @@
                 return;
             }
 
-            // 채팅창 입력 중 엔터 처리
             if (!document.getElementById('chat-input-wrap').classList.contains('hidden')) {
                 if (e.key === 'Enter') {
                     e.preventDefault();
@@ -1767,7 +1937,6 @@
 
             if (!gameState.started) return;
 
-            // 개발자 무적모드 (Enter + Shift)
             if (player.devMode && e.key === 'Enter' && e.shiftKey) {
                 e.preventDefault();
                 player.devGodMode = !player.devGodMode;
@@ -1777,12 +1946,10 @@
                 return;
             }
 
-            // 일반 플레이어 Enter 방패 착용
             if (e.key === 'Enter' && !e.shiftKey) {
                 player.shieldBlocking = true;
             }
 
-            // 개발자 비행 (Space 2회) & 투명화 (V) & HUD 숨김 (H)
             if (e.code === 'Space') {
                 const now = performance.now();
                 if (player.devMode && now - player.lastSpaceTap < 280) {
@@ -1802,32 +1969,29 @@
                 updatePlayerHUD();
             }
 
-            // B키 상점
             if (e.code === 'KeyB') {
-                if (gameState.phase === 'shop' || player.devMode) {
+                if (gameState.phase === 'shop' || gameState.phase === 'lobby' || player.devMode) {
                     if (document.getElementById('shop-modal').classList.contains('hidden')) openShopModal();
                     else closeAllModals();
                 } else {
-                    showToast('🏪 상점은 2단계 [상점 정비 시간]에만 열 수 있습니다!');
+                    showToast('🏪 상점은 광장 또는 [상점 정비 시간]에만 열 수 있습니다!');
                 }
             }
 
-            // F4 시점 전환
             if (e.code === 'F4') {
                 e.preventDefault();
                 player.thirdPerson = !player.thirdPerson;
                 localAvatar.root.visible = player.thirdPerson;
+                updateFirstPersonHandVisual();
                 showToast(`🎥 시점 전환: ${player.thirdPerson ? '3인칭 백뷰' : '1인칭 시점'}`);
             }
 
-            // R 구역 복귀
             if (e.code === 'KeyR' && !isAnyModalOpen()) {
                 if (gameState.phase === 'pvp') teleportToJungleArena();
                 else teleportToTeamLane();
                 showToast('🔄 구역 시작 지점으로 복귀했습니다.');
             }
 
-            // 숫자키 1~9 핫바 선택
             if (e.code.startsWith('Digit')) {
                 const num = parseInt(e.code.replace('Digit', ''), 10);
                 if (num >= 1 && num <= 9) {
@@ -1868,13 +2032,36 @@
         window.addEventListener('contextmenu', (e) => e.preventDefault());
 
         // =========================================================================
-        // 10. 물리 엔진, 충돌 감지, 화살·물병·타이머·렌더링 루프
+        // 10. 물리 엔진, 수중·사다리·충돌 감지, 렌더링 루프
         // =========================================================================
+        function checkZones() {
+            player.inWater = false;
+            for (const w of waterZones) {
+                if (player.x >= w.minX && player.x <= w.maxX &&
+                    player.y - 1.2 <= w.maxY && player.y >= w.minY &&
+                    player.z >= w.minZ && player.z <= w.maxZ) {
+                    player.inWater = true;
+                    break;
+                }
+            }
+            const waterOv = document.getElementById('water-overlay');
+            if (waterOv) waterOv.classList.toggle('hidden', !player.inWater);
+
+            player.onLadder = false;
+            for (const l of ladderZones) {
+                if (player.x >= l.minX && player.x <= l.maxX &&
+                    player.y - 1.65 <= l.maxY && player.y >= l.minY &&
+                    player.z >= l.minZ && player.z <= l.maxZ) {
+                    player.onLadder = true;
+                    break;
+                }
+            }
+        }
+
         function resolvePlayerCollisions(dt) {
             const halfW = 0.34;
             const eyeH = player.sneaking ? 1.32 : 1.65;
 
-            // X 이동
             player.x += player.vx * dt;
             for (const box of worldColliders) {
                 if (player.y - eyeH < box.maxY - 0.05 && player.y + 0.15 > box.minY) {
@@ -1888,7 +2075,6 @@
                 }
             }
 
-            // Z 이동
             player.z += player.vz * dt;
             for (const box of worldColliders) {
                 if (player.y - eyeH < box.maxY - 0.05 && player.y + 0.15 > box.minY) {
@@ -1902,7 +2088,6 @@
                 }
             }
 
-            // Y 이동 및 착지 판정
             player.y += player.vy * dt;
             player.onGround = false;
             for (const box of worldColliders) {
@@ -1919,7 +2104,6 @@
                 }
             }
 
-            // 낙하 복귀
             if (player.y < -12) {
                 if (gameState.phase === 'pvp') teleportToJungleArena();
                 else teleportToTeamLane();
@@ -1930,7 +2114,8 @@
         function updatePhysicsAndGameplay(dt) {
             if (!gameState.started) return;
 
-            // 이동 입력
+            checkZones();
+
             player.sneaking = !!keys['ShiftLeft'] || !!keys['ShiftRight'];
             player.sprinting = (!!keys['ControlLeft'] || !!keys['ControlRight']) && !player.sneaking;
 
@@ -1942,7 +2127,8 @@
                 if (keys['KeyA']) moveRight -= 1;
             }
 
-            const speed = player.devFlying ? 14 : (player.sneaking ? 3.0 : (player.sprinting ? 8.2 : 5.6));
+            const baseSpeed = player.inWater ? 3.8 : 5.6;
+            const speed = player.devFlying ? 14 : (player.sneaking ? 3.0 : (player.sprinting ? 8.2 : baseSpeed));
             const sinY = Math.sin(player.yaw);
             const cosY = Math.cos(player.yaw);
 
@@ -1963,6 +2149,11 @@
                     if (keys['Space']) player.vy = 9;
                     if (player.sneaking) player.vy = -9;
                 }
+            } else if (player.onLadder) {
+                player.vy = (!isAnyModalOpen() && (keys['Space'] || keys['KeyW'])) ? 5.2 : -1.5;
+            } else if (player.inWater) {
+                if (!isAnyModalOpen() && keys['Space']) player.vy = 4.6;
+                else player.vy -= 5.5 * dt;
             } else {
                 if (!isAnyModalOpen() && keys['Space'] && player.onGround) {
                     player.vy = 8.4;
@@ -1973,7 +2164,16 @@
 
             resolvePlayerCollisions(dt);
 
-            // 물병 아이템 획득 판정
+            // 1인칭 손 휘두르기 애니메이션
+            if (player.swingTimer > 0) {
+                player.swingTimer = Math.max(0, player.swingTimer - dt);
+                const swingAngle = Math.sin((1 - player.swingTimer / 0.25) * Math.PI) * 0.9;
+                firstPersonHandGroup.rotation.x = -swingAngle;
+            } else {
+                firstPersonHandGroup.rotation.x = 0;
+            }
+
+            // 물병 아이템 획득
             for (const b of bottlePickups) {
                 if (b.collected) continue;
                 b.mesh.rotation.y += dt * 2.2;
@@ -1993,9 +2193,17 @@
                 }
             }
 
-            // 중앙 발사기 상호작용 안내 프롬프트
+            // 상점 주민이 항상 플레이어를 부드럽게 바라봄
+            if (shopVillagerMesh) {
+                shopVillagerMesh.lookAt(player.x, 0, player.z);
+            }
+
+            // 중앙 발사기 & 상점 주민 상호작용 안내 프롬프트
             const promptEl = document.getElementById('hud-interact-prompt');
-            if (!gameState.dispenserHidden && Math.hypot(player.x, player.z) < 3.4 && !isAnyModalOpen()) {
+            const nearVillager = Math.hypot(player.x - VILLAGER_POS.x, player.z - VILLAGER_POS.z) < 3.6;
+            const nearDispenser = !gameState.dispenserHidden && Math.hypot(player.x, player.z) < 3.4;
+            if (!isAnyModalOpen() && (nearVillager || nearDispenser)) {
+                promptEl.textContent = nearVillager ? '[우클릭] 상점 주민과 거래하기' : '[우클릭] 2인 1팀 배정받기';
                 promptEl.classList.remove('hidden');
             } else {
                 promptEl.classList.add('hidden');
@@ -2136,7 +2344,6 @@
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
-        // URL 파라미터에서 방 코드 자동 로드
         try {
             const urlRoom = new URLSearchParams(window.location.search).get('room');
             if (urlRoom) document.getElementById('input-room-code').value = urlRoom;
@@ -2160,10 +2367,9 @@
             player.nickname = nick || `플레이어_${Math.floor(100 + Math.random() * 900)}`;
             gameState.roomCode = room || 'room-1';
 
-            // 초기 안전 스폰 위치 분산 (반경 1.8m 원형)
             const spawnAngle = Math.random() * Math.PI * 2;
-            player.x = Math.sin(spawnAngle) * 1.8;
-            player.z = Math.cos(spawnAngle) * 1.8;
+            player.x = Math.sin(spawnAngle) * 2.0;
+            player.z = Math.cos(spawnAngle) * 2.0;
             player.y = 1.65;
             player.yaw = spawnAngle;
 
